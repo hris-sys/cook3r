@@ -1,0 +1,51 @@
+:root {
+  --ink: #243129;
+  --muted: #7b7d76;
+  --green: #315743;
+  --sage: #779174;
+  --terracotta: #b56b4b;
+  --cream: #f4f1e8;
+  --panel: #fdfcf8;
+  --line: #e1dfd5;
+  --display-font: Georgia, 'Times New Roman', serif;
+  --soft-shadow: 0 12px 34px rgba(34, 44, 36, 0.06);
+  color-scheme: light;
+  font-family: Inter, Avenir, 'Segoe UI', Helvetica, Arial, sans-serif;
+  font-synthesis: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: #f7f5ef;
+  min-width: 320px;
+}
+
+body {
+  background:
+    radial-gradient(circle at 94% 4%, rgba(181, 107, 75, 0.08), transparent 22rem),
+    radial-gradient(circle at 10% 85%, rgba(119, 145, 116, 0.07), transparent 25rem),
+    #f7f5ef;
+  color: var(--ink);
+  margin: 0;
+  min-height: 100vh;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+[cdkDrag]:focus-visible {
+  outline: 3px solid rgba(49, 87, 67, 0.25);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: #d8e4d4;
+  color: var(--ink);
+}

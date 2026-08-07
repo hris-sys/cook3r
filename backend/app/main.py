@@ -1,0 +1,406 @@
+from contextlib import asynccontextmanager
+from datetime import date as DateValue
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Response, status
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, joinedload
+
+from app.config import Settings, get_settings
+from app.database import (
+    Base,
+    create_database_engine,
+    create_session_factory,
+    get_session,
+)
+from app.models import MealPlanEntry, MealSlot, MealType, Recipe
+from app.schemas import (
+    MealPlanEntryRead,
+    MealPlanMove,
+    MealPlanMoveRead,
+    MealPlanSlotUpdate,
+    RecipeCreate,
+    RecipeRead,
+    RecipeUpdate,
+    WeekMealPlanRead,
+)
+from app.seed import seed_recipes_if_empty
+
+
+api_router = APIRouter(prefix="/api")
+SLOT_ORDER = {slot.value: index for index, slot in enumerate(MealSlot)}
+
+
+def _locked_recipes(session: Session, *recipe_ids: int) -> dict[int, Recipe]:
+    """Lock recipe inventory rows in a stable order to avoid lost updates."""
+    unique_ids = sorted(set(recipe_ids))
+    if not unique_ids:
+        return {}
+    recipes = session.scalars(
+        select(Recipe)
+        .where(Recipe.id.in_(unique_ids))
+        .order_by(Recipe.id)
+        .with_for_update()
+    )
+    return {recipe.id: recipe for recipe in recipes}
+
+
+def _meal_plan_entry_read(session: Session, entry_id: int) -> MealPlanEntry:
+    entry = session.scalar(
+        select(MealPlanEntry)
+        .options(joinedload(MealPlanEntry.recipe))
+        .where(MealPlanEntry.id == entry_id)
+    )
+    if entry is None:  # Defensive: the caller just committed this row.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This meal-plan slot was updated concurrently.",
+        )
+    return entry
+
+
+def _restore_serving(recipe: Recipe) -> None:
+    # Recipe inventory is bounded by the public API and database constraint.
+    recipe.total_servings = min(recipe.total_servings + 1, 100)
+
+
+def _out_of_servings() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="This recipe has no servings remaining.",
+    )
+
+
+@api_router.get("/recipes", response_model=list[RecipeRead])
+def list_recipes(
+    meal_type: MealType | None = None,
+    session: Session = Depends(get_session),
+) -> list[Recipe]:
+    query = select(Recipe).order_by(Recipe.name)
+    if meal_type is not None:
+        query = query.where(Recipe.meal_type == meal_type.value)
+    return list(session.scalars(query))
+
+
+@api_router.post(
+    "/recipes",
+    response_model=RecipeRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_recipe(
+    payload: RecipeCreate,
+    session: Session = Depends(get_session),
+) -> Recipe:
+    recipe = Recipe(
+        name=payload.name,
+        description=payload.description,
+        meal_type=payload.meal_type.value,
+        total_servings=payload.total_servings,
+        emoji=payload.emoji,
+    )
+    session.add(recipe)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A recipe with this name already exists.",
+        ) from exc
+    session.refresh(recipe)
+    return recipe
+
+
+@api_router.put("/recipes/{recipe_id}", response_model=RecipeRead)
+def update_recipe(
+    payload: RecipeUpdate,
+    recipe_id: int,
+    session: Session = Depends(get_session),
+) -> Recipe:
+    recipe = session.scalar(
+        select(Recipe).where(Recipe.id == recipe_id).with_for_update()
+    )
+    if recipe is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Recipe not found.",
+        )
+
+    recipe.name = payload.name
+    recipe.total_servings = payload.total_servings
+    recipe.meal_type = payload.meal_type.value
+    recipe.emoji = payload.emoji
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A recipe with this name already exists.",
+        ) from exc
+    session.refresh(recipe)
+    return recipe
+
+
+@api_router.delete("/recipes/{recipe_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_recipe(
+    recipe_id: int,
+    session: Session = Depends(get_session),
+) -> Response:
+    recipe = session.get(Recipe, recipe_id)
+    if recipe is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Recipe not found.",
+        )
+    session.delete(recipe)
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@api_router.get("/meal-plan", response_model=WeekMealPlanRead)
+def get_meal_plan(
+    week_start: DateValue,
+    session: Session = Depends(get_session),
+) -> WeekMealPlanRead:
+    week_end = week_start + timedelta(days=6)
+    entries = list(
+        session.scalars(
+            select(MealPlanEntry)
+            .options(joinedload(MealPlanEntry.recipe))
+            .where(MealPlanEntry.date.between(week_start, week_end))
+        )
+    )
+    entries.sort(key=lambda entry: (entry.date, SLOT_ORDER[entry.slot]))
+    return WeekMealPlanRead(
+        week_start=week_start,
+        week_end=week_end,
+        entries=[MealPlanEntryRead.model_validate(entry) for entry in entries],
+    )
+
+
+@api_router.put(
+    "/meal-plan/slots/{date}/{slot}",
+    response_model=MealPlanEntryRead,
+    responses={status.HTTP_204_NO_CONTENT: {"description": "Slot cleared"}},
+)
+def put_meal_plan_slot(
+    payload: MealPlanSlotUpdate,
+    date: DateValue = Path(),
+    slot: MealSlot = Path(),
+    session: Session = Depends(get_session),
+) -> MealPlanEntry | Response:
+    entry = session.scalar(
+        select(MealPlanEntry)
+        .where(
+            MealPlanEntry.date == date,
+            MealPlanEntry.slot == slot.value,
+        )
+        .with_for_update()
+    )
+
+    if payload.recipe_id is None:
+        if entry is not None:
+            recipes = _locked_recipes(session, entry.recipe_id)
+            recipe = recipes.get(entry.recipe_id)
+            if recipe is not None:
+                _restore_serving(recipe)
+            session.delete(entry)
+            session.commit()
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    if entry is not None and entry.recipe_id == payload.recipe_id:
+        # Re-dropping the same recipe into the same slot is an inventory no-op.
+        return _meal_plan_entry_read(session, entry.id)
+
+    recipe_ids = [payload.recipe_id]
+    if entry is not None:
+        recipe_ids.append(entry.recipe_id)
+    recipes = _locked_recipes(session, *recipe_ids)
+    recipe = recipes.get(payload.recipe_id)
+    if recipe is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Recipe not found.",
+        )
+    if recipe.total_servings == 0:
+        raise _out_of_servings()
+
+    if entry is None:
+        entry = MealPlanEntry(
+            date=date,
+            slot=slot.value,
+            recipe_id=recipe.id,
+        )
+        session.add(entry)
+    else:
+        displaced_recipe = recipes.get(entry.recipe_id)
+        if displaced_recipe is not None:
+            _restore_serving(displaced_recipe)
+        entry.recipe_id = recipe.id
+    recipe.total_servings -= 1
+
+    try:
+        session.flush()
+        entry_id = entry.id
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This meal-plan slot was updated concurrently.",
+        ) from exc
+
+    return _meal_plan_entry_read(session, entry_id)
+
+
+@api_router.post(
+    "/meal-plan/move",
+    response_model=MealPlanMoveRead,
+)
+def move_meal_plan_entry(
+    payload: MealPlanMove,
+    session: Session = Depends(get_session),
+) -> MealPlanMoveRead:
+    """Move or swap scheduled meals without changing recipe inventory."""
+    entries = list(
+        session.scalars(
+            select(MealPlanEntry)
+            .where(
+                or_(
+                    and_(
+                        MealPlanEntry.date == payload.origin_date,
+                        MealPlanEntry.slot == payload.origin_slot.value,
+                    ),
+                    and_(
+                        MealPlanEntry.date == payload.target_date,
+                        MealPlanEntry.slot == payload.target_slot.value,
+                    ),
+                )
+            )
+            .order_by(MealPlanEntry.date, MealPlanEntry.slot)
+            .with_for_update()
+        )
+    )
+    by_location = {(entry.date, entry.slot): entry for entry in entries}
+    origin = by_location.get((payload.origin_date, payload.origin_slot.value))
+    target = by_location.get((payload.target_date, payload.target_slot.value))
+
+    if origin is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The origin meal-plan slot is empty.",
+        )
+
+    origin_id = origin.id
+    if target is None:
+        origin.date = payload.target_date
+        origin.slot = payload.target_slot.value
+        target_id = origin_id
+        origin_after_id: int | None = None
+    else:
+        target_id = target.id
+        origin_after_id = origin_id
+        origin.recipe_id, target.recipe_id = target.recipe_id, origin.recipe_id
+
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A meal-plan slot was updated concurrently.",
+        ) from exc
+
+    target_after = _meal_plan_entry_read(session, target_id)
+    origin_after = (
+        _meal_plan_entry_read(session, origin_after_id)
+        if origin_after_id is not None
+        else None
+    )
+    return MealPlanMoveRead(
+        target=MealPlanEntryRead.model_validate(target_after),
+        origin=(
+            MealPlanEntryRead.model_validate(origin_after)
+            if origin_after is not None
+            else None
+        ),
+    )
+
+
+@api_router.delete(
+    "/meal-plan/slots/{date}/{slot}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_meal_plan_slot(
+    date: DateValue = Path(),
+    slot: MealSlot = Path(),
+    session: Session = Depends(get_session),
+) -> Response:
+    entry = session.scalar(
+        select(MealPlanEntry)
+        .where(
+            MealPlanEntry.date == date,
+            MealPlanEntry.slot == slot.value,
+        )
+        .with_for_update()
+    )
+    if entry is not None:
+        recipes = _locked_recipes(session, entry.recipe_id)
+        recipe = recipes.get(entry.recipe_id)
+        if recipe is not None:
+            _restore_serving(recipe)
+        session.delete(entry)
+        session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    database_url: str | None = None,
+    seed_on_startup: bool = True,
+) -> FastAPI:
+    runtime_settings = settings or get_settings()
+    engine = create_database_engine(database_url or runtime_settings.database_url)
+    session_factory = create_session_factory(engine)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        # Docker/PostgreSQL schema changes are managed by Alembic. Keeping
+        # create_all for SQLite makes the lightweight local/test fallback work.
+        if engine.dialect.name == "sqlite":
+            Base.metadata.create_all(bind=engine)
+        if seed_on_startup:
+            with session_factory() as session:
+                seed_recipes_if_empty(session)
+        yield
+        engine.dispose()
+
+    application = FastAPI(
+        title=runtime_settings.app_name,
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+    application.state.engine = engine
+    application.state.session_factory = session_factory
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=runtime_settings.allowed_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @application.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    application.include_router(api_router)
+    return application
+
+
+app = create_app()
