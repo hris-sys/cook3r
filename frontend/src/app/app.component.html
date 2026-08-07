@@ -18,8 +18,16 @@
     </div>
   </header>
 
-  <main class="planner-layout">
-    <aside class="recipe-panel">
+  <main
+    class="planner-layout"
+    [class.is-sidebar-collapsed]="isRecipeSidebarCollapsed"
+  >
+    <aside
+      id="recipe-sidebar"
+      class="recipe-panel"
+      [class.is-collapsed]="isRecipeSidebarCollapsed"
+      [attr.aria-hidden]="isRecipeSidebarCollapsed"
+    >
       <div class="panel-heading">
         <div>
           <p class="eyebrow">Your collection</p>
@@ -34,13 +42,26 @@
       <p class="panel-intro">Drag a recipe, or tap its <strong>+</strong> button and choose a slot. Each planned meal uses one serving.</p>
 
       <div class="recipe-categories" role="tablist" aria-label="Recipe categories">
+        <button
+          class="recipe-category"
+          type="button"
+          role="tab"
+          [class.is-active]="activeRecipeFilter === 'all'"
+          [attr.aria-selected]="activeRecipeFilter === 'all'"
+          aria-controls="recipe-library"
+          (click)="selectRecipeCategory('all')"
+        >
+          <span class="category-icon" aria-hidden="true">▦</span>
+          <strong>All</strong>
+          <span class="category-count">{{ recipes.length }}</span>
+        </button>
         @for (category of recipeCategories; track category.type) {
           <button
             class="recipe-category"
             type="button"
             role="tab"
-            [class.is-active]="activeMealType === category.type"
-            [attr.aria-selected]="activeMealType === category.type"
+            [class.is-active]="activeRecipeFilter === category.type"
+            [attr.aria-selected]="activeRecipeFilter === category.type"
             aria-controls="recipe-library"
             (click)="selectRecipeCategory(category.type)"
           >
@@ -49,6 +70,40 @@
             <span class="category-count">{{ recipeCount(category.type) }}</span>
           </button>
         }
+      </div>
+
+      <div class="recipe-search">
+        <label for="recipe-search">Search recipes</label>
+        <div class="recipe-search-field">
+          <span aria-hidden="true">⌕</span>
+          <input
+            #recipeSearchInput
+            id="recipe-search"
+            type="search"
+            [(ngModel)]="recipeSearch"
+            autocomplete="off"
+            placeholder="Search by name"
+            aria-describedby="recipe-search-status"
+          />
+          @if (hasRecipeSearch) {
+            <button
+              class="recipe-search-clear"
+              type="button"
+              (click)="clearRecipeSearch()"
+              aria-label="Clear recipe search"
+            >
+              ×
+            </button>
+          }
+        </div>
+        <span
+          id="recipe-search-status"
+          class="visually-hidden"
+          role="status"
+          aria-live="polite"
+        >
+          {{ visibleRecipes.length }} {{ visibleRecipes.length === 1 ? 'recipe' : 'recipes' }} shown
+        </span>
       </div>
 
       <div
@@ -83,6 +138,7 @@
             }
             <article
               class="recipe-card"
+              [attr.data-meal-type]="recipe.meal_type"
               [class.is-run-out]="!hasAvailableServings(recipe)"
               [attr.aria-disabled]="!hasAvailableServings(recipe)"
               cdkDrag
@@ -119,11 +175,20 @@
               </div>
             </article>
           } @empty {
-            <div class="empty-recipes">
-              <span>{{ activeCategoryIcon }}</span>
-              <strong>No {{ activeCategoryLabel.toLowerCase() }} yet</strong>
-              <p>Add a recipe in this section to get started.</p>
-            </div>
+            @if (hasRecipeSearch) {
+              <div class="empty-recipes is-search-empty">
+                <span aria-hidden="true">⌕</span>
+                <strong>No recipes match “{{ recipeSearch.trim() }}”</strong>
+                <p>Try another name or clear the search.</p>
+                <button type="button" (click)="clearRecipeSearch()">Clear search</button>
+              </div>
+            } @else {
+              <div class="empty-recipes">
+                <span>{{ activeCategoryIcon }}</span>
+                <strong>No {{ activeCategoryLabel.toLowerCase() }} yet</strong>
+                <p>Add a recipe in this section to get started.</p>
+              </div>
+            }
           }
         }
       </div>
@@ -147,7 +212,7 @@
           <p><strong>Remove meal</strong>Drop the planned meal here.</p>
         } @else {
           <span aria-hidden="true">↗</span>
-          <p><strong>Quick tip</strong> You can also move meals between slots.</p>
+          <p><strong>Tip:</strong> Move meals between slots.</p>
         }
       </div>
     </aside>
@@ -160,6 +225,18 @@
         </div>
 
         <div class="calendar-toolbar-actions">
+          <button
+            class="sidebar-toggle-button"
+            type="button"
+            [class.is-collapsed]="isRecipeSidebarCollapsed"
+            [attr.aria-expanded]="!isRecipeSidebarCollapsed"
+            aria-controls="recipe-sidebar"
+            (click)="toggleRecipeSidebar()"
+          >
+            <span aria-hidden="true">{{ isRecipeSidebarCollapsed ? '»' : '«' }}</span>
+            {{ isRecipeSidebarCollapsed ? 'Show recipes' : 'Hide recipes' }}
+          </button>
+
           <div class="view-toggle" role="group" aria-label="Calendar view">
             <button
               type="button"
@@ -231,6 +308,7 @@
           @for (slot of mealSlots; track slot; let slotIndex = $index) {
             <div
               class="meal-row-heading"
+              [attr.data-meal-type]="slot"
               [class.drag-affinity]="isDragAffinity(slot)"
               [class.drag-deemphasized]="isDragDeemphasized(slot)"
               [style.grid-row]="slotIndex + 2"
@@ -245,6 +323,7 @@
               @let entry = entryFor(day.dateKey, slot);
               <div
                 class="meal-slot"
+                [attr.data-meal-type]="slot"
                 [class.has-meal]="entry !== undefined"
                 [class.is-today]="day.isToday"
                 [class.is-busy]="isBusy(day.dateKey, slot)"

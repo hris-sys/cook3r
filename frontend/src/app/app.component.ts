@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
+  ElementRef,
   HostListener,
   OnDestroy,
   OnInit,
@@ -41,8 +42,11 @@ type DragPayload =
     };
 
 type RecipeFormMode = 'create' | 'edit';
+type RecipeFilter = MealType | 'all';
 type CalendarView = 'grid' | 'list';
 type SlotPickerMode = 'add' | 'move';
+
+const RECIPE_SIDEBAR_COLLAPSED_KEY = 'cooker.recipeSidebarCollapsed.v1';
 
 interface RecipeDraft {
   name: string;
@@ -82,6 +86,8 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly api = inject(MealPlannerApiService);
 
   @ViewChild('recipeFormRef') private recipeForm?: NgForm;
+  @ViewChild('recipeSearchInput')
+  private recipeSearchInput?: ElementRef<HTMLInputElement>;
 
   readonly mealSlots = MEAL_SLOTS;
   readonly recipeCategories: ReadonlyArray<{
@@ -126,7 +132,9 @@ export class AppComponent implements OnInit, OnDestroy {
   activeDrag: DragPayload | null = null;
   activeDropKey = '';
   removalDropActive = false;
-  activeMealType: MealType = 'breakfast';
+  activeRecipeFilter: RecipeFilter = 'all';
+  recipeSearch = '';
+  isRecipeSidebarCollapsed = false;
   calendarView: CalendarView = 'grid';
   slotPicker: SlotPickerState | null = null;
   slotPickerTargetDate = '';
@@ -135,6 +143,7 @@ export class AppComponent implements OnInit, OnDestroy {
   isRecipeManagerOpen = false;
   recipeFormMode: RecipeFormMode = 'create';
   editingRecipeId: number | null = null;
+  private defaultRecipeMealType: MealType = 'breakfast';
   recipeDraft: RecipeDraft = this.emptyRecipeDraft();
   recipeSaving = false;
   deletingRecipeId: number | null = null;
@@ -173,6 +182,7 @@ export class AppComponent implements OnInit, OnDestroy {
     (drag.data as DragPayload | undefined)?.kind === 'entry';
 
   ngOnInit(): void {
+    this.restoreRecipeSidebarPreference();
     this.applyResponsiveCalendarView();
     this.setDays();
     this.loadWeek();
@@ -196,9 +206,15 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   get visibleRecipes(): Recipe[] {
-    const recipes = this.recipes.filter(
-      (recipe) => recipe.meal_type === this.activeMealType,
-    );
+    const search = this.recipeSearch.trim().toLocaleLowerCase();
+    const recipes = this.recipes.filter((recipe) => {
+      const matchesCategory =
+        this.activeRecipeFilter === 'all' ||
+        recipe.meal_type === this.activeRecipeFilter;
+      const matchesSearch =
+        search.length === 0 || recipe.name.toLocaleLowerCase().includes(search);
+      return matchesCategory && matchesSearch;
+    });
     return [
       ...recipes.filter((recipe) => this.hasAvailableServings(recipe)),
       ...recipes.filter((recipe) => !this.hasAvailableServings(recipe)),
@@ -218,15 +234,25 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   get activeCategoryLabel(): string {
+    if (this.activeRecipeFilter === 'all') {
+      return 'Recipes';
+    }
     return this.recipeCategories.find(
-      (category) => category.type === this.activeMealType,
+      (category) => category.type === this.activeRecipeFilter,
     )?.label ?? 'Recipes';
   }
 
   get activeCategoryIcon(): string {
+    if (this.activeRecipeFilter === 'all') {
+      return '🍽️';
+    }
     return this.recipeCategories.find(
-      (category) => category.type === this.activeMealType,
+      (category) => category.type === this.activeRecipeFilter,
     )?.icon ?? '🍽️';
+  }
+
+  get hasRecipeSearch(): boolean {
+    return this.recipeSearch.trim().length > 0;
   }
 
   get isCurrentWeek(): boolean {
@@ -472,7 +498,7 @@ export class AppComponent implements OnInit, OnDestroy {
                 }
               : entry,
           );
-          this.activeMealType = savedRecipe.meal_type;
+          this.defaultRecipeMealType = savedRecipe.meal_type;
           this.startCreateRecipe();
           this.recipeManagementNotice = isEditing
             ? `${savedRecipe.name} was updated.`
@@ -614,11 +640,24 @@ export class AppComponent implements OnInit, OnDestroy {
     return this.runOutRecipes[0]?.id === recipe.id;
   }
 
-  selectRecipeCategory(mealType: MealType): void {
-    if (this.activeMealType === mealType) {
+  selectRecipeCategory(filter: RecipeFilter): void {
+    if (this.activeRecipeFilter === filter) {
       return;
     }
-    this.activeMealType = mealType;
+    this.activeRecipeFilter = filter;
+    if (filter !== 'all') {
+      this.defaultRecipeMealType = filter;
+    }
+  }
+
+  clearRecipeSearch(): void {
+    this.recipeSearch = '';
+    setTimeout(() => this.recipeSearchInput?.nativeElement.focus());
+  }
+
+  toggleRecipeSidebar(): void {
+    this.isRecipeSidebarCollapsed = !this.isRecipeSidebarCollapsed;
+    this.persistRecipeSidebarPreference();
   }
 
   startDrag(payload: DragPayload): void {
@@ -1073,9 +1112,35 @@ export class AppComponent implements OnInit, OnDestroy {
     return {
       name: '',
       total_servings: 2,
-      meal_type: this.activeMealType,
+      meal_type: this.defaultRecipeMealType,
       emoji: '',
     };
+  }
+
+  private restoreRecipeSidebarPreference(): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    try {
+      this.isRecipeSidebarCollapsed =
+        window.localStorage.getItem(RECIPE_SIDEBAR_COLLAPSED_KEY) === 'true';
+    } catch {
+      this.isRecipeSidebarCollapsed = false;
+    }
+  }
+
+  private persistRecipeSidebarPreference(): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    try {
+      window.localStorage.setItem(
+        RECIPE_SIDEBAR_COLLAPSED_KEY,
+        String(this.isRecipeSidebarCollapsed),
+      );
+    } catch {
+      // Storage may be unavailable in private or restricted browser contexts.
+    }
   }
 
   private setRecipeDraft(draft: RecipeDraft): void {
