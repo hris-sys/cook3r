@@ -3,16 +3,19 @@ import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
   HostListener,
+  OnDestroy,
   OnInit,
   ViewChild,
   inject,
 } from '@angular/core';
+import { A11yModule } from '@angular/cdk/a11y';
 import {
   CdkDrag,
   CdkDragDrop,
   CdkDropList,
   DragDropModule,
 } from '@angular/cdk/drag-drop';
+import { ScrollingModule } from '@angular/cdk/scrolling';
 import { FormsModule, NgForm } from '@angular/forms';
 import { forkJoin } from 'rxjs';
 import { finalize } from 'rxjs/operators';
@@ -39,6 +42,7 @@ type DragPayload =
 
 type RecipeFormMode = 'create' | 'edit';
 type CalendarView = 'grid' | 'list';
+type SlotPickerMode = 'add' | 'move';
 
 interface RecipeDraft {
   name: string;
@@ -47,14 +51,34 @@ interface RecipeDraft {
   emoji: string;
 }
 
+interface SlotPickerState {
+  mode: SlotPickerMode;
+  recipeId: number;
+  originDate: string | null;
+  originSlot: MealSlot | null;
+}
+
+interface UndoRemovalState {
+  recipeId: number;
+  recipeName: string;
+  date: string;
+  slot: MealSlot;
+}
+
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [CommonModule, DragDropModule, FormsModule],
+  imports: [
+    A11yModule,
+    CommonModule,
+    DragDropModule,
+    FormsModule,
+    ScrollingModule,
+  ],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
 })
-export class AppComponent implements OnInit {
+export class AppComponent implements OnInit, OnDestroy {
   private readonly api = inject(MealPlannerApiService);
 
   @ViewChild('recipeFormRef') private recipeForm?: NgForm;
@@ -101,9 +125,13 @@ export class AppComponent implements OnInit {
   inventoryRefreshing = false;
   activeDrag: DragPayload | null = null;
   activeDropKey = '';
-  selectedRecipe: Recipe | null = null;
+  removalDropActive = false;
   activeMealType: MealType = 'breakfast';
   calendarView: CalendarView = 'grid';
+  slotPicker: SlotPickerState | null = null;
+  slotPickerTargetDate = '';
+  slotPickerTargetSlot: MealSlot = 'breakfast';
+  undoRemoval: UndoRemovalState | null = null;
   isRecipeManagerOpen = false;
   recipeFormMode: RecipeFormMode = 'create';
   editingRecipeId: number | null = null;
@@ -114,6 +142,8 @@ export class AppComponent implements OnInit {
   recipeManagementError = '';
   recipeManagementNotice = '';
   private calendarViewWasChosen = false;
+  private slotPickerTrigger: HTMLElement | null = null;
+  private undoRemovalTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly canEnterRecipeLibrary = (
     drag: CdkDrag<any>,
@@ -135,10 +165,21 @@ export class AppComponent implements OnInit {
     );
   };
 
+  readonly canEnterRemovalZone = (
+    drag: CdkDrag<any>,
+    _drop: CdkDropList<unknown>,
+  ): boolean =>
+    !this.mealPlanMutationPending &&
+    (drag.data as DragPayload | undefined)?.kind === 'entry';
+
   ngOnInit(): void {
     this.applyResponsiveCalendarView();
     this.setDays();
     this.loadWeek();
+  }
+
+  ngOnDestroy(): void {
+    this.clearUndoRemovalTimer();
   }
 
   get weekLabel(): string {
@@ -203,8 +244,37 @@ export class AppComponent implements OnInit {
     return this.recipeFormMode === 'edit' ? 'Save changes' : 'Create recipe';
   }
 
+  get slotPickerRecipe(): Recipe | null {
+    if (!this.slotPicker) {
+      return null;
+    }
+    return this.recipeById(this.slotPicker.recipeId) ?? null;
+  }
+
+  get slotPickerTargetEntry(): MealPlanEntry | undefined {
+    if (!this.slotPickerTargetDate) {
+      return undefined;
+    }
+    return this.entryFor(
+      this.slotPickerTargetDate,
+      this.slotPickerTargetSlot,
+    );
+  }
+
+  get slotPickerIsSameOrigin(): boolean {
+    return Boolean(
+      this.slotPicker?.mode === 'move' &&
+        this.slotPicker.originDate === this.slotPickerTargetDate &&
+        this.slotPicker.originSlot === this.slotPickerTargetSlot,
+    );
+  }
+
   @HostListener('document:keydown.escape')
-  closeRecipeManagerOnEscape(): void {
+  closeOpenOverlayOnEscape(): void {
+    if (this.slotPicker) {
+      this.closeSlotPicker();
+      return;
+    }
     if (this.isRecipeManagerOpen) {
       this.closeRecipeManager();
     }
@@ -220,6 +290,88 @@ export class AppComponent implements OnInit {
   setCalendarView(view: CalendarView): void {
     this.calendarView = view;
     this.calendarViewWasChosen = true;
+  }
+
+  openAddSlotPicker(recipe: Recipe, event?: Event): void {
+    const currentRecipe = this.recipeById(recipe.id) ?? recipe;
+    if (
+      this.mealPlanMutationPending ||
+      !this.hasAvailableServings(currentRecipe)
+    ) {
+      return;
+    }
+
+    this.captureSlotPickerTrigger(event);
+    this.slotPickerTargetDate =
+      this.days.find((day) => day.isToday)?.dateKey ??
+      this.days[0]?.dateKey ??
+      '';
+    this.slotPickerTargetSlot = currentRecipe.meal_type;
+    this.slotPicker = {
+      mode: 'add',
+      recipeId: currentRecipe.id,
+      originDate: null,
+      originSlot: null,
+    };
+  }
+
+  openMoveSlotPicker(entry: MealPlanEntry, event?: Event): void {
+    if (this.mealPlanMutationPending) {
+      return;
+    }
+
+    this.captureSlotPickerTrigger(event);
+    this.slotPickerTargetDate = entry.date;
+    this.slotPickerTargetSlot = entry.slot;
+    this.slotPicker = {
+      mode: 'move',
+      recipeId: entry.recipe_id,
+      originDate: entry.date,
+      originSlot: entry.slot,
+    };
+  }
+
+  closeSlotPicker(restoreFocus = true): void {
+    const trigger = this.slotPickerTrigger;
+    this.slotPicker = null;
+    this.slotPickerTrigger = null;
+    if (restoreFocus && trigger?.isConnected) {
+      setTimeout(() => trigger.focus());
+    }
+  }
+
+  confirmSlotPicker(): void {
+    const picker = this.slotPicker;
+    const recipe = this.slotPickerRecipe;
+    if (
+      !picker ||
+      !recipe ||
+      !this.slotPickerTargetDate ||
+      this.mealPlanMutationPending ||
+      this.slotPickerIsSameOrigin
+    ) {
+      return;
+    }
+
+    const targetDate = this.slotPickerTargetDate;
+    const targetSlot = this.slotPickerTargetSlot;
+    this.closeSlotPicker();
+
+    if (
+      picker.mode === 'move' &&
+      picker.originDate &&
+      picker.originSlot
+    ) {
+      this.moveMeal(
+        picker.originDate,
+        picker.originSlot,
+        targetDate,
+        targetSlot,
+      );
+      return;
+    }
+
+    this.saveMeal(recipe, targetDate, targetSlot);
   }
 
   openRecipeManager(): void {
@@ -320,11 +472,6 @@ export class AppComponent implements OnInit {
                 }
               : entry,
           );
-          if (this.selectedRecipe?.id === savedRecipe.id) {
-            this.selectedRecipe = this.hasAvailableServings(savedRecipe)
-              ? savedRecipe
-              : null;
-          }
           this.activeMealType = savedRecipe.meal_type;
           this.startCreateRecipe();
           this.recipeManagementNotice = isEditing
@@ -369,8 +516,11 @@ export class AppComponent implements OnInit {
             (entry) =>
               entry.recipe_id !== recipe.id && entry.recipe.id !== recipe.id,
           );
-          if (this.selectedRecipe?.id === recipe.id) {
-            this.selectedRecipe = null;
+          if (this.slotPicker?.recipeId === recipe.id) {
+            this.closeSlotPicker();
+          }
+          if (this.undoRemoval?.recipeId === recipe.id) {
+            this.dismissUndoRemoval();
           }
           if (this.activeDrag?.recipe.id === recipe.id) {
             this.endDrag();
@@ -410,6 +560,7 @@ export class AppComponent implements OnInit {
     if (this.mealPlanMutationPending) {
       return;
     }
+    this.dismissUndoRemoval();
     this.weekStart = this.startOfWeek(new Date());
     this.setDays();
     this.loadWeek();
@@ -468,7 +619,6 @@ export class AppComponent implements OnInit {
       return;
     }
     this.activeMealType = mealType;
-    this.selectedRecipe = null;
   }
 
   startDrag(payload: DragPayload): void {
@@ -483,12 +633,13 @@ export class AppComponent implements OnInit {
     }
     this.activeDrag = payload;
     this.activeDropKey = '';
-    this.selectedRecipe = null;
+    this.removalDropActive = false;
   }
 
   endDrag(): void {
     this.activeDrag = null;
     this.activeDropKey = '';
+    this.removalDropActive = false;
   }
 
   enterSlot(date: string, slot: MealSlot): void {
@@ -505,35 +656,31 @@ export class AppComponent implements OnInit {
     return this.activeDropKey === this.slotKey(date, slot);
   }
 
-  toggleRecipeSelection(recipe: Recipe): void {
-    if (
-      this.mealPlanMutationPending ||
-      !this.hasAvailableServings(this.recipeById(recipe.id) ?? recipe)
-    ) {
-      return;
-    }
-    this.selectedRecipe = this.selectedRecipe?.id === recipe.id ? null : recipe;
+  isDragAffinity(slot: MealSlot): boolean {
+    return this.activeDrag?.recipe.meal_type === slot;
   }
 
-  clearRecipeSelection(): void {
-    this.selectedRecipe = null;
+  isDragDeemphasized(slot: MealSlot): boolean {
+    return Boolean(this.activeDrag && !this.isDragAffinity(slot));
   }
 
-  placeSelectedRecipe(date: string, slot: MealSlot): void {
-    if (
-      !this.selectedRecipe ||
-      this.mealPlanMutationPending ||
-      !this.hasAvailableServings(
-        this.recipeById(this.selectedRecipe.id) ?? this.selectedRecipe,
-      ) ||
-      this.isBusy(date, slot)
-    ) {
-      this.selectedRecipe = null;
+  enterRemovalZone(): void {
+    if (this.activeDrag?.kind === 'entry') {
+      this.removalDropActive = true;
+    }
+  }
+
+  leaveRemovalZone(): void {
+    this.removalDropActive = false;
+  }
+
+  onRemovalDrop(event: CdkDragDrop<any, any, any>): void {
+    const payload = event.item.data as DragPayload | undefined;
+    this.endDrag();
+    if (payload?.kind !== 'entry' || this.mealPlanMutationPending) {
       return;
     }
-    const recipe = this.selectedRecipe;
-    this.selectedRecipe = null;
-    this.saveMeal(recipe, date, slot);
+    this.clearSlot(payload.originDate, payload.originSlot, true);
   }
 
   onDrop(
@@ -656,6 +803,32 @@ export class AppComponent implements OnInit {
       });
   }
 
+  private captureSlotPickerTrigger(event?: Event): void {
+    this.slotPickerTrigger =
+      event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+  }
+
+  private showUndoRemoval(entry: MealPlanEntry): void {
+    this.clearUndoRemovalTimer();
+    this.undoRemoval = {
+      recipeId: entry.recipe_id,
+      recipeName: entry.recipe.name,
+      date: entry.date,
+      slot: entry.slot,
+    };
+    this.undoRemovalTimer = setTimeout(
+      () => this.dismissUndoRemoval(),
+      7000,
+    );
+  }
+
+  private clearUndoRemovalTimer(): void {
+    if (this.undoRemovalTimer !== null) {
+      clearTimeout(this.undoRemovalTimer);
+      this.undoRemovalTimer = null;
+    }
+  }
+
   private applyResponsiveCalendarView(): void {
     this.calendarView = window.matchMedia(
       '(max-width: 899px), (pointer: coarse)',
@@ -744,7 +917,7 @@ export class AppComponent implements OnInit {
       });
   }
 
-  clearSlot(date: string, slot: MealSlot): void {
+  clearSlot(date: string, slot: MealSlot, offerUndo = true): void {
     if (this.mealPlanMutationPending) {
       return;
     }
@@ -756,6 +929,9 @@ export class AppComponent implements OnInit {
     }
     const previousEntries = this.entries;
     const previousRecipes = this.recipes;
+    if (offerUndo) {
+      this.showUndoRemoval(previousEntry);
+    }
     this.busySlots = new Set(this.busySlots).add(key);
     this.errorMessage = '';
     this.applyInventoryChanges([
@@ -776,6 +952,12 @@ export class AppComponent implements OnInit {
       .subscribe({
         next: () => this.reconcileRecipeInventory(),
         error: () => {
+          if (
+            this.undoRemoval?.date === date &&
+            this.undoRemoval.slot === slot
+          ) {
+            this.dismissUndoRemoval();
+          }
           this.recipes = previousRecipes;
           this.entries = previousEntries;
           this.syncRecipeReferences();
@@ -784,11 +966,41 @@ export class AppComponent implements OnInit {
       });
   }
 
+  undoLastRemoval(): void {
+    const removal = this.undoRemoval;
+    if (!removal || this.mealPlanMutationPending) {
+      return;
+    }
+    if (this.entryFor(removal.date, removal.slot)) {
+      this.dismissUndoRemoval();
+      this.errorMessage =
+        'That slot is no longer empty, so the removed meal was not restored.';
+      return;
+    }
+
+    const recipe = this.recipeById(removal.recipeId);
+    if (!recipe || !this.hasAvailableServings(recipe)) {
+      this.dismissUndoRemoval();
+      this.errorMessage =
+        'That meal can no longer be restored from the current recipe inventory.';
+      return;
+    }
+
+    this.dismissUndoRemoval();
+    this.saveMeal(recipe, removal.date, removal.slot);
+  }
+
+  dismissUndoRemoval(): void {
+    this.clearUndoRemovalTimer();
+    this.undoRemoval = null;
+  }
+
   dismissError(): void {
     this.errorMessage = '';
   }
 
   private changeWeek(days: number): void {
+    this.dismissUndoRemoval();
     this.weekStart = this.addDays(this.weekStart, days);
     this.setDays();
     this.loadWeek();
@@ -930,12 +1142,11 @@ export class AppComponent implements OnInit {
       const currentRecipe = recipesById.get(entry.recipe_id);
       return currentRecipe ? { ...entry, recipe: currentRecipe } : entry;
     });
-    if (this.selectedRecipe) {
-      const currentSelection = recipesById.get(this.selectedRecipe.id);
-      this.selectedRecipe =
-        currentSelection && this.hasAvailableServings(currentSelection)
-          ? currentSelection
-          : null;
+    if (
+      this.slotPicker &&
+      !recipesById.has(this.slotPicker.recipeId)
+    ) {
+      this.closeSlotPicker();
     }
   }
 

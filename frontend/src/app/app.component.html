@@ -1,7 +1,6 @@
 <div
   class="app-shell"
   [class.is-dragging]="activeDrag !== null"
-  [class.is-selecting]="selectedRecipe !== null"
   cdkDropListGroup
 >
   <header class="topbar">
@@ -52,22 +51,16 @@
         }
       </div>
 
-      @if (selectedRecipe; as selected) {
-        <div class="selection-note">
-          <span>{{ recipeEmoji(selected) }}</span>
-          <p><strong>{{ selected.name }}</strong>Now choose a meal slot.</p>
-          <button type="button" (click)="clearRecipeSelection()" aria-label="Cancel recipe selection">×</button>
-        </div>
-      }
-
       <div
         id="recipe-library"
         class="recipe-list"
         role="tabpanel"
+        cdkScrollable
         cdkDropList
         [cdkDropListData]="visibleRecipes"
         [cdkDropListEnterPredicate]="canEnterRecipeLibrary"
         [cdkDropListSortingDisabled]="true"
+        [cdkDropListAutoScrollStep]="12"
         cdkDropListHasAnchor
       >
         @if (loading && recipes.length === 0) {
@@ -90,7 +83,6 @@
             }
             <article
               class="recipe-card"
-              [class.is-selected]="selectedRecipe?.id === recipe.id"
               [class.is-run-out]="!hasAvailableServings(recipe)"
               [attr.aria-disabled]="!hasAvailableServings(recipe)"
               cdkDrag
@@ -100,7 +92,7 @@
               (cdkDragStarted)="startDrag({ kind: 'recipe', recipe: recipe })"
               (cdkDragEnded)="endDrag()"
             >
-              <div class="recipe-drag-area" cdkDragHandle>
+              <div class="recipe-drag-area">
                 <span class="recipe-icon" aria-hidden="true">{{ recipeEmoji(recipe) }}</span>
                 <span class="recipe-copy">
                   <strong>{{ recipe.name }}</strong>
@@ -111,11 +103,14 @@
               <button
                 class="recipe-select-button"
                 type="button"
-                (click)="toggleRecipeSelection(recipe)"
+                (pointerdown)="$event.stopPropagation()"
+                (mousedown)="$event.stopPropagation()"
+                (touchstart)="$event.stopPropagation()"
+                (click)="openAddSlotPicker(recipe, $event); $event.stopPropagation()"
                 [disabled]="mealPlanMutationPending || !hasAvailableServings(recipe)"
-                [attr.aria-label]="'Choose ' + recipe.name"
+                [attr.aria-label]="'Choose a meal slot for ' + recipe.name"
               >
-                {{ selectedRecipe?.id === recipe.id ? '✓' : '+' }}
+                +
               </button>
 
               <div class="recipe-preview" *cdkDragPreview>
@@ -133,9 +128,27 @@
         }
       </div>
 
-      <div class="panel-tip">
-        <span>↗</span>
-        <p><strong>Quick tip</strong> You can also move meals between slots.</p>
+      <div
+        class="meal-removal-zone"
+        [class.is-ready]="activeDrag?.kind === 'entry'"
+        [class.is-active]="removalDropActive"
+        cdkDropList
+        [cdkDropListData]="{ kind: 'remove' }"
+        [cdkDropListEnterPredicate]="canEnterRemovalZone"
+        [cdkDropListSortingDisabled]="true"
+        [cdkDropListDisabled]="mealPlanMutationPending"
+        (cdkDropListEntered)="enterRemovalZone()"
+        (cdkDropListExited)="leaveRemovalZone()"
+        (cdkDropListDropped)="onRemovalDrop($event)"
+        aria-label="Drop a planned meal here to remove it"
+      >
+        @if (activeDrag?.kind === 'entry') {
+          <span aria-hidden="true">⌫</span>
+          <p><strong>Remove meal</strong>Drop the planned meal here.</p>
+        } @else {
+          <span aria-hidden="true">↗</span>
+          <p><strong>Quick tip</strong> You can also move meals between slots.</p>
+        }
       </div>
     </aside>
 
@@ -193,6 +206,7 @@
         [class.is-loading]="loading"
         [class.view-grid]="calendarView === 'grid'"
         [class.view-list]="calendarView === 'list'"
+        cdkScrollable
       >
         <div class="week-table" role="grid" aria-label="Meals for the selected week">
           <div class="calendar-corner" role="columnheader">Meal</div>
@@ -217,6 +231,8 @@
           @for (slot of mealSlots; track slot; let slotIndex = $index) {
             <div
               class="meal-row-heading"
+              [class.drag-affinity]="isDragAffinity(slot)"
+              [class.drag-deemphasized]="isDragDeemphasized(slot)"
               [style.grid-row]="slotIndex + 2"
               [style.--slot-index]="slotIndex"
               role="rowheader"
@@ -234,7 +250,8 @@
                 [class.is-busy]="isBusy(day.dateKey, slot)"
                 [class.drop-available]="activeDrag !== null"
                 [class.drop-active]="isActiveDrop(day.dateKey, slot)"
-                [class.selection-ready]="selectedRecipe !== null && !mealPlanMutationPending"
+                [class.drag-affinity]="isDragAffinity(slot)"
+                [class.drag-deemphasized]="isDragDeemphasized(slot)"
                 [style.grid-column]="dayIndex + 2"
                 [style.grid-row]="slotIndex + 2"
                 [style.--day-index]="dayIndex"
@@ -244,12 +261,10 @@
                 [cdkDropListSortingDisabled]="true"
                 [cdkDropListDisabled]="mealPlanMutationPending"
                 [cdkDropListEnterPredicate]="canEnterSlot"
+                [cdkDropListAutoScrollStep]="12"
                 (cdkDropListEntered)="enterSlot(day.dateKey, slot)"
                 (cdkDropListExited)="leaveSlot(day.dateKey, slot)"
                 (cdkDropListDropped)="onDrop($event, day.dateKey, slot)"
-                (click)="placeSelectedRecipe(day.dateKey, slot)"
-                (keydown.enter)="placeSelectedRecipe(day.dateKey, slot)"
-                [attr.tabindex]="selectedRecipe && !mealPlanMutationPending ? 0 : null"
                 [attr.aria-label]="slotMeta[slot].label + ' on ' + day.weekday + ', ' + day.month + ' ' + day.dayNumber"
                 role="gridcell"
               >
@@ -281,10 +296,28 @@
                     <div class="meal-title-row">
                       <span class="meal-emoji">{{ recipeEmoji(entry.recipe) }}</span>
                       <strong>{{ entry.recipe.name }}</strong>
-                      <span class="meal-drag-handle" cdkDragHandle aria-label="Drag meal">⠿</span>
+                      <span class="meal-drag-handle" aria-hidden="true">⠿</span>
+                    </div>
+                    <div class="meal-actions">
                       <button
+                        class="move-meal-button"
                         type="button"
-                        (click)="clearSlot(day.dateKey, slot); $event.stopPropagation()"
+                        (pointerdown)="$event.stopPropagation()"
+                        (mousedown)="$event.stopPropagation()"
+                        (touchstart)="$event.stopPropagation()"
+                        (click)="openMoveSlotPicker(entry, $event); $event.stopPropagation()"
+                        [disabled]="mealPlanMutationPending"
+                        [attr.aria-label]="'Move ' + entry.recipe.name + ' to another slot'"
+                      >
+                        ↗
+                      </button>
+                      <button
+                        class="remove-meal-button"
+                        type="button"
+                        (pointerdown)="$event.stopPropagation()"
+                        (mousedown)="$event.stopPropagation()"
+                        (touchstart)="$event.stopPropagation()"
+                        (click)="clearSlot(day.dateKey, slot, true); $event.stopPropagation()"
                         [disabled]="mealPlanMutationPending"
                         [attr.aria-label]="'Remove ' + entry.recipe.name"
                       >
@@ -308,14 +341,12 @@
 
                 @if (isActiveDrop(day.dateKey, slot) && activeDrag; as dragged) {
                   <div class="drop-cue" [class.replace-cue]="entry !== undefined">
-                    <span>{{ entry ? '↔' : '↓' }}</span>
-                    <strong>
-                      {{ entry ? (dragged.kind === 'entry' ? 'Release to swap' : 'Release to replace') : 'Release to add' }}
-                    </strong>
-                    <small>{{ dragged.recipe.name }}</small>
+                    <span aria-hidden="true">{{ entry ? '↔' : '+' }}</span>
+                    <strong>{{ dragged.recipe.name }}</strong>
+                    <small>
+                      {{ entry ? (dragged.kind === 'entry' ? 'Swap' : 'Replace') : 'Add' }}
+                    </small>
                   </div>
-                } @else if (selectedRecipe && entry) {
-                  <div class="selection-cue">Click to replace</div>
                 }
               </div>
             }
@@ -329,6 +360,105 @@
     </section>
   </main>
 </div>
+
+@if (slotPicker; as picker) {
+  @if (slotPickerRecipe; as recipe) {
+    <div class="slot-picker-backdrop" (click)="closeSlotPicker()">
+      <section
+        class="slot-picker-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="slot-picker-title"
+        aria-describedby="slot-picker-description"
+        cdkTrapFocus
+        [cdkTrapFocusAutoCapture]="true"
+        (click)="$event.stopPropagation()"
+      >
+        <header class="slot-picker-header">
+          <span class="slot-picker-emoji" aria-hidden="true">{{ recipeEmoji(recipe) }}</span>
+          <div>
+            <p class="eyebrow">{{ picker.mode === 'move' ? 'Move planned meal' : 'Plan this recipe' }}</p>
+            <h2 id="slot-picker-title">{{ recipe.name }}</h2>
+          </div>
+          <button
+            class="slot-picker-close"
+            type="button"
+            (click)="closeSlotPicker()"
+            aria-label="Close slot picker"
+          >
+            ×
+          </button>
+        </header>
+
+        <p id="slot-picker-description" class="slot-picker-description">
+          Choose a day and meal time. You can use every control with the keyboard.
+        </p>
+
+        <form class="slot-picker-form" (ngSubmit)="confirmSlotPicker()">
+          <label for="slot-picker-day">
+            <span>Day</span>
+            <select
+              id="slot-picker-day"
+              name="slotPickerDay"
+              [(ngModel)]="slotPickerTargetDate"
+              cdkFocusInitial
+            >
+              @for (day of days; track day.dateKey) {
+                <option [ngValue]="day.dateKey">
+                  {{ day.weekday }}, {{ day.month }} {{ day.dayNumber }}{{ day.isToday ? ' — Today' : '' }}
+                </option>
+              }
+            </select>
+          </label>
+
+          <label for="slot-picker-meal-time">
+            <span>Meal time</span>
+            <select
+              id="slot-picker-meal-time"
+              name="slotPickerMealTime"
+              [(ngModel)]="slotPickerTargetSlot"
+            >
+              @for (slot of mealSlots; track slot) {
+                <option [ngValue]="slot">
+                  {{ slotMeta[slot].label }}
+                </option>
+              }
+            </select>
+          </label>
+
+          @if (slotPickerTargetSlot !== recipe.meal_type) {
+            <p class="slot-picker-note">
+              <span aria-hidden="true">↗</span>
+              {{ recipe.name }} is usually grouped with {{ mealTypeLabel(recipe.meal_type).toLowerCase() }}, but you can place it here.
+            </p>
+          }
+
+          @if (slotPickerIsSameOrigin) {
+            <p class="slot-picker-status">Choose a different slot to move this meal.</p>
+          } @else if (slotPickerTargetEntry; as targetEntry) {
+            <p class="slot-picker-status is-occupied">
+              <strong>{{ targetEntry.recipe.name }}</strong>
+              {{ picker.mode === 'move' ? ' is already there. The meals will swap.' : ' is already there and will be replaced.' }}
+            </p>
+          }
+
+          <div class="slot-picker-actions">
+            <button class="secondary-button" type="button" (click)="closeSlotPicker()">
+              Cancel
+            </button>
+            <button
+              class="primary-button"
+              type="submit"
+              [disabled]="mealPlanMutationPending || slotPickerIsSameOrigin"
+            >
+              {{ picker.mode === 'move' ? 'Move meal' : 'Add to week' }}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  }
+}
 
 @if (isRecipeManagerOpen) {
   <div
@@ -566,5 +696,28 @@
         </section>
       </div>
     </aside>
+  </div>
+}
+
+@if (undoRemoval; as removal) {
+  <div class="undo-toast" role="status" aria-live="polite" aria-atomic="true">
+    <span class="undo-toast-icon" aria-hidden="true">↶</span>
+    <p><strong>{{ removal.recipeName }}</strong> removed from the week.</p>
+    <button
+      class="undo-toast-action"
+      type="button"
+      (click)="undoLastRemoval()"
+      [disabled]="mealPlanMutationPending"
+    >
+      Undo
+    </button>
+    <button
+      class="undo-toast-close"
+      type="button"
+      (click)="dismissUndoRemoval()"
+      aria-label="Dismiss undo message"
+    >
+      ×
+    </button>
   </div>
 }
