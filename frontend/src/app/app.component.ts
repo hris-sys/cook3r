@@ -38,6 +38,7 @@ type DragPayload =
     };
 
 type RecipeFormMode = 'create' | 'edit';
+type CalendarView = 'grid' | 'list';
 
 interface RecipeDraft {
   name: string;
@@ -102,6 +103,7 @@ export class AppComponent implements OnInit {
   activeDropKey = '';
   selectedRecipe: Recipe | null = null;
   activeMealType: MealType = 'breakfast';
+  calendarView: CalendarView = 'grid';
   isRecipeManagerOpen = false;
   recipeFormMode: RecipeFormMode = 'create';
   editingRecipeId: number | null = null;
@@ -111,6 +113,7 @@ export class AppComponent implements OnInit {
   deleteCandidateId: number | null = null;
   recipeManagementError = '';
   recipeManagementNotice = '';
+  private calendarViewWasChosen = false;
 
   readonly canEnterRecipeLibrary = (
     drag: CdkDrag<any>,
@@ -133,6 +136,7 @@ export class AppComponent implements OnInit {
   };
 
   ngOnInit(): void {
+    this.applyResponsiveCalendarView();
     this.setDays();
     this.loadWeek();
   }
@@ -204,6 +208,18 @@ export class AppComponent implements OnInit {
     if (this.isRecipeManagerOpen) {
       this.closeRecipeManager();
     }
+  }
+
+  @HostListener('window:resize')
+  updateResponsiveCalendarView(): void {
+    if (!this.calendarViewWasChosen) {
+      this.applyResponsiveCalendarView();
+    }
+  }
+
+  setCalendarView(view: CalendarView): void {
+    this.calendarView = view;
+    this.calendarViewWasChosen = true;
   }
 
   openRecipeManager(): void {
@@ -638,6 +654,14 @@ export class AppComponent implements OnInit {
           }
         },
       });
+  }
+
+  private applyResponsiveCalendarView(): void {
+    this.calendarView = window.matchMedia(
+      '(max-width: 899px), (pointer: coarse)',
+    ).matches
+      ? 'list'
+      : 'grid';
   }
 
   private moveMeal(

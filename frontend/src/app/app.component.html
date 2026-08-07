@@ -146,16 +146,37 @@
           <h2>{{ weekLabel }}</h2>
         </div>
 
-        <div class="week-actions" aria-label="Week navigation">
-          <button class="icon-button" type="button" (click)="previousWeek()" [disabled]="mealPlanMutationPending" aria-label="Previous week">
-            ←
-          </button>
-          <button class="today-button" type="button" (click)="goToToday()" [disabled]="isCurrentWeek || mealPlanMutationPending">
-            This week
-          </button>
-          <button class="icon-button" type="button" (click)="nextWeek()" [disabled]="mealPlanMutationPending" aria-label="Next week">
-            →
-          </button>
+        <div class="calendar-toolbar-actions">
+          <div class="view-toggle" role="group" aria-label="Calendar view">
+            <button
+              type="button"
+              [class.is-active]="calendarView === 'grid'"
+              [attr.aria-pressed]="calendarView === 'grid'"
+              (click)="setCalendarView('grid')"
+            >
+              <span aria-hidden="true">▦</span> Grid
+            </button>
+            <button
+              type="button"
+              [class.is-active]="calendarView === 'list'"
+              [attr.aria-pressed]="calendarView === 'list'"
+              (click)="setCalendarView('list')"
+            >
+              <span aria-hidden="true">☷</span> List
+            </button>
+          </div>
+
+          <div class="week-actions" aria-label="Week navigation">
+            <button class="icon-button" type="button" (click)="previousWeek()" [disabled]="mealPlanMutationPending" aria-label="Previous week">
+              ←
+            </button>
+            <button class="today-button" type="button" (click)="goToToday()" [disabled]="isCurrentWeek || mealPlanMutationPending">
+              This week
+            </button>
+            <button class="icon-button" type="button" (click)="nextWeek()" [disabled]="mealPlanMutationPending" aria-label="Next week">
+              →
+            </button>
+          </div>
         </div>
       </div>
 
@@ -167,124 +188,137 @@
         </div>
       }
 
-      <div class="calendar-scroll" [class.is-loading]="loading">
-        <div class="week-table" role="table" aria-label="Meals for the selected week">
-          <div class="meal-columns-heading" role="row">
-            <div class="day-column-heading" role="columnheader">Day</div>
-            @for (slot of mealSlots; track slot) {
-              <div class="meal-column-heading" role="columnheader">
-                <span>{{ slotMeta[slot].icon }}</span>
-                <strong>{{ slotMeta[slot].label }}</strong>
+      <div
+        class="calendar-scroll"
+        [class.is-loading]="loading"
+        [class.view-grid]="calendarView === 'grid'"
+        [class.view-list]="calendarView === 'list'"
+      >
+        <div class="week-table" role="grid" aria-label="Meals for the selected week">
+          <div class="calendar-corner" role="columnheader">Meal</div>
+
+          @for (day of days; track day.dateKey; let dayIndex = $index) {
+            <header
+              class="day-heading"
+              [class.is-today]="day.isToday"
+              [style.grid-column]="dayIndex + 2"
+              [style.--day-index]="dayIndex"
+              [attr.aria-label]="day.weekday + ', ' + day.month + ' ' + day.dayNumber + (day.isToday ? ', today' : '')"
+              role="columnheader"
+            >
+              <span>{{ day.weekday }}</span>
+              <strong>{{ day.dayNumber }}</strong>
+              @if (day.isToday) {
+                <em>Today</em>
+              }
+            </header>
+          }
+
+          @for (slot of mealSlots; track slot; let slotIndex = $index) {
+            <div
+              class="meal-row-heading"
+              [style.grid-row]="slotIndex + 2"
+              [style.--slot-index]="slotIndex"
+              role="rowheader"
+            >
+              <span>{{ slotMeta[slot].icon }}</span>
+              <strong>{{ slotMeta[slot].label }}</strong>
+            </div>
+
+            @for (day of days; track day.dateKey; let dayIndex = $index) {
+              @let entry = entryFor(day.dateKey, slot);
+              <div
+                class="meal-slot"
+                [class.has-meal]="entry !== undefined"
+                [class.is-today]="day.isToday"
+                [class.is-busy]="isBusy(day.dateKey, slot)"
+                [class.drop-available]="activeDrag !== null"
+                [class.drop-active]="isActiveDrop(day.dateKey, slot)"
+                [class.selection-ready]="selectedRecipe !== null && !mealPlanMutationPending"
+                [style.grid-column]="dayIndex + 2"
+                [style.grid-row]="slotIndex + 2"
+                [style.--day-index]="dayIndex"
+                [style.--slot-index]="slotIndex"
+                cdkDropList
+                [cdkDropListData]="{ kind: 'slot', date: day.dateKey, slot: slot }"
+                [cdkDropListSortingDisabled]="true"
+                [cdkDropListDisabled]="mealPlanMutationPending"
+                [cdkDropListEnterPredicate]="canEnterSlot"
+                (cdkDropListEntered)="enterSlot(day.dateKey, slot)"
+                (cdkDropListExited)="leaveSlot(day.dateKey, slot)"
+                (cdkDropListDropped)="onDrop($event, day.dateKey, slot)"
+                (click)="placeSelectedRecipe(day.dateKey, slot)"
+                (keydown.enter)="placeSelectedRecipe(day.dateKey, slot)"
+                [attr.tabindex]="selectedRecipe && !mealPlanMutationPending ? 0 : null"
+                [attr.aria-label]="slotMeta[slot].label + ' on ' + day.weekday + ', ' + day.month + ' ' + day.dayNumber"
+                role="gridcell"
+              >
+                <div class="mobile-slot-label">
+                  <span>{{ slotMeta[slot].icon }}</span>{{ slotMeta[slot].label }}
+                </div>
+
+                @if (entry) {
+                  <article
+                    class="planned-meal"
+                    [attr.title]="entry.recipe.name + ' · ' + servingsLeftLabel(entry.recipe)"
+                    cdkDrag
+                    [cdkDragDisabled]="mealPlanMutationPending"
+                    [cdkDragStartDelay]="{ touch: 180, mouse: 0 }"
+                    [cdkDragData]="{
+                      kind: 'entry',
+                      recipe: entry.recipe,
+                      originDate: entry.date,
+                      originSlot: entry.slot
+                    }"
+                    (cdkDragStarted)="startDrag({
+                      kind: 'entry',
+                      recipe: entry.recipe,
+                      originDate: entry.date,
+                      originSlot: entry.slot
+                    })"
+                    (cdkDragEnded)="endDrag()"
+                  >
+                    <div class="meal-title-row">
+                      <span class="meal-emoji">{{ recipeEmoji(entry.recipe) }}</span>
+                      <strong>{{ entry.recipe.name }}</strong>
+                      <span class="meal-drag-handle" cdkDragHandle aria-label="Drag meal">⠿</span>
+                      <button
+                        type="button"
+                        (click)="clearSlot(day.dateKey, slot); $event.stopPropagation()"
+                        [disabled]="mealPlanMutationPending"
+                        [attr.aria-label]="'Remove ' + entry.recipe.name"
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <small class="meal-servings">{{ servingsLeftLabel(entry.recipe) }}</small>
+                    <div class="drag-placeholder" *cdkDragPlaceholder></div>
+                    <div class="recipe-preview" *cdkDragPreview>
+                      <span>{{ recipeEmoji(entry.recipe) }}</span>
+                      <span><small>Move this meal</small><strong>{{ entry.recipe.name }}</strong></span>
+                    </div>
+                  </article>
+                } @else {
+                  <div class="empty-slot" aria-hidden="true"><span>+</span></div>
+                }
+
+                @if (isBusy(day.dateKey, slot)) {
+                  <span class="saving-spinner" aria-label="Saving"></span>
+                }
+
+                @if (isActiveDrop(day.dateKey, slot) && activeDrag; as dragged) {
+                  <div class="drop-cue" [class.replace-cue]="entry !== undefined">
+                    <span>{{ entry ? '↔' : '↓' }}</span>
+                    <strong>
+                      {{ entry ? (dragged.kind === 'entry' ? 'Release to swap' : 'Release to replace') : 'Release to add' }}
+                    </strong>
+                    <small>{{ dragged.recipe.name }}</small>
+                  </div>
+                } @else if (selectedRecipe && entry) {
+                  <div class="selection-cue">Click to replace</div>
+                }
               </div>
             }
-          </div>
-
-          @for (day of days; track day.dateKey) {
-            <article class="day-row" [class.is-today]="day.isToday" role="row">
-              <header class="day-heading" role="rowheader">
-                <div>
-                  <span>{{ day.weekday }}</span>
-                  <small>{{ day.month }}</small>
-                </div>
-                <strong>{{ day.dayNumber }}</strong>
-                @if (day.isToday) {
-                  <em>Today</em>
-                }
-              </header>
-
-              @for (slot of mealSlots; track slot) {
-                @let entry = entryFor(day.dateKey, slot);
-                <div
-                  class="meal-slot"
-                  [class.has-meal]="entry !== undefined"
-                  [class.is-busy]="isBusy(day.dateKey, slot)"
-                  [class.drop-available]="activeDrag !== null"
-                  [class.drop-active]="isActiveDrop(day.dateKey, slot)"
-                  [class.selection-ready]="selectedRecipe !== null && !mealPlanMutationPending"
-                  cdkDropList
-                  [cdkDropListData]="{ kind: 'slot', date: day.dateKey, slot: slot }"
-                  [cdkDropListSortingDisabled]="true"
-                  [cdkDropListDisabled]="mealPlanMutationPending"
-                  [cdkDropListEnterPredicate]="canEnterSlot"
-                  (cdkDropListEntered)="enterSlot(day.dateKey, slot)"
-                  (cdkDropListExited)="leaveSlot(day.dateKey, slot)"
-                  (cdkDropListDropped)="onDrop($event, day.dateKey, slot)"
-                  (click)="placeSelectedRecipe(day.dateKey, slot)"
-                  (keydown.enter)="placeSelectedRecipe(day.dateKey, slot)"
-                  [attr.tabindex]="selectedRecipe && !mealPlanMutationPending ? 0 : null"
-                  [attr.aria-label]="slotMeta[slot].label + ' on ' + day.weekday + ', ' + day.month + ' ' + day.dayNumber"
-                  role="cell"
-                >
-                  <div class="mobile-slot-label">
-                    <span>{{ slotMeta[slot].icon }}</span>{{ slotMeta[slot].label }}
-                  </div>
-
-                  @if (entry) {
-                      <article
-                        class="planned-meal"
-                        cdkDrag
-                        [cdkDragDisabled]="mealPlanMutationPending"
-                        [cdkDragStartDelay]="{ touch: 180, mouse: 0 }"
-                        [cdkDragData]="{
-                          kind: 'entry',
-                          recipe: entry.recipe,
-                          originDate: entry.date,
-                          originSlot: entry.slot
-                        }"
-                        (cdkDragStarted)="startDrag({
-                          kind: 'entry',
-                          recipe: entry.recipe,
-                          originDate: entry.date,
-                          originSlot: entry.slot
-                        })"
-                        (cdkDragEnded)="endDrag()"
-                      >
-                        <div class="meal-title-row">
-                          <span class="meal-emoji">{{ recipeEmoji(entry.recipe) }}</span>
-                          <strong>{{ entry.recipe.name }}</strong>
-                          <span class="meal-drag-handle" cdkDragHandle aria-label="Drag meal">⠿</span>
-                          <button
-                            type="button"
-                            (click)="clearSlot(day.dateKey, slot); $event.stopPropagation()"
-                            [disabled]="mealPlanMutationPending"
-                            [attr.aria-label]="'Remove ' + entry.recipe.name"
-                          >
-                            ×
-                          </button>
-                        </div>
-                        <small>{{ servingsLeftLabel(entry.recipe) }}</small>
-                        <div class="drag-placeholder" *cdkDragPlaceholder></div>
-                        <div class="recipe-preview" *cdkDragPreview>
-                          <span>{{ recipeEmoji(entry.recipe) }}</span>
-                          <span><small>Move this meal</small><strong>{{ entry.recipe.name }}</strong></span>
-                        </div>
-                      </article>
-                  } @else {
-                    <div class="empty-slot">
-                      <span>+</span>
-                      <strong>{{ selectedRecipe ? 'Click to add' : 'Add meal' }}</strong>
-                      <small>Drag recipe here</small>
-                    </div>
-                  }
-
-                  @if (isBusy(day.dateKey, slot)) {
-                    <span class="saving-spinner" aria-label="Saving"></span>
-                  }
-
-                  @if (isActiveDrop(day.dateKey, slot) && activeDrag; as dragged) {
-                    <div class="drop-cue" [class.replace-cue]="entry !== undefined">
-                      <span>{{ entry ? '↔' : '↓' }}</span>
-                      <strong>
-                        {{ entry ? (dragged.kind === 'entry' ? 'Release to swap' : 'Release to replace') : 'Release to add' }}
-                      </strong>
-                      <small>{{ dragged.recipe.name }}</small>
-                    </div>
-                  } @else if (selectedRecipe && entry) {
-                    <div class="selection-cue">Click to replace</div>
-                  }
-                </div>
-              }
-            </article>
           }
         </div>
       </div>
