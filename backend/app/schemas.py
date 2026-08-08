@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -111,3 +111,40 @@ class WeekMealPlanRead(BaseModel):
     week_start: date
     week_end: date
     entries: list[MealPlanEntryRead]
+
+
+class MealPlanWeekEntryInput(BaseModel):
+    date: date
+    slot: MealSlot
+    recipe_id: int = Field(gt=0)
+
+
+class MealPlanWeekApply(BaseModel):
+    """Replace an entire week's occupied slots in one bulk, inventory-neutral step.
+
+    Used for copy-week, clear-week, and their undos: any (date, slot) in the
+    target week omitted from `entries` is cleared, and applied entries do not
+    consume or restore recipe inventory. This differs deliberately from the
+    single-slot endpoints, which always adjust inventory.
+    """
+
+    week_start: date
+    entries: list[MealPlanWeekEntryInput] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def entries_must_be_in_week_and_unique(self) -> "MealPlanWeekApply":
+        week_end = self.week_start + timedelta(days=6)
+        seen: set[tuple[date, MealSlot]] = set()
+        for entry in self.entries:
+            if not (self.week_start <= entry.date <= week_end):
+                raise ValueError(
+                    f"entry date {entry.date} is outside the week starting "
+                    f"{self.week_start}"
+                )
+            key = (entry.date, entry.slot)
+            if key in seen:
+                raise ValueError(
+                    f"duplicate entry for {entry.date} {entry.slot.value}"
+                )
+            seen.add(key)
+        return self

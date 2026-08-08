@@ -224,9 +224,58 @@
 
     <section class="calendar-panel" aria-label="Weekly meal calendar">
       <div class="calendar-toolbar">
-        <div>
+        <div class="calendar-toolbar-heading">
           <p class="eyebrow">Meal schedule</p>
-          <h2>{{ weekLabel }}</h2>
+          <div class="week-label-row">
+            <button
+              class="week-label-button"
+              type="button"
+              [attr.aria-expanded]="isWeekDatePickerOpen"
+              aria-controls="week-date-picker"
+              [disabled]="mealPlanMutationPending"
+              (click)="toggleWeekDatePicker($event)"
+            >
+              <h2>{{ weekLabel }}</h2>
+              <span aria-hidden="true">▾</span>
+            </button>
+            @if (isWeekDatePickerOpen) {
+              <div
+                id="week-date-picker"
+                class="week-date-picker"
+                role="group"
+                aria-label="Jump to a specific week"
+              >
+                <label>
+                  <span>Jump to date</span>
+                  <input
+                    #weekDatePickerInput
+                    type="date"
+                    [value]="days[0]?.dateKey"
+                    (change)="onWeekDatePicked($event)"
+                  />
+                </label>
+              </div>
+            }
+          </div>
+
+          <div
+            class="week-coverage"
+            role="group"
+            aria-label="This week's coverage"
+          >
+            <div
+              class="week-coverage-bar"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              [attr.aria-valuenow]="weekCoveragePercent"
+              [attr.aria-label]="plannedMealCount + ' of ' + totalSlotCount + ' slots filled'"
+            >
+              <span [style.width.%]="weekCoveragePercent"></span>
+            </div>
+            <strong>{{ plannedMealCount }} of {{ totalSlotCount }} slots filled</strong>
+            <small>{{ distinctRecipeCountThisWeek }} {{ distinctRecipeCountThisWeek === 1 ? 'recipe' : 'recipes' }} in rotation</small>
+          </div>
         </div>
 
         <div class="calendar-toolbar-actions">
@@ -258,6 +307,25 @@
               (click)="setCalendarView('list')"
             >
               <span aria-hidden="true">☷</span> List
+            </button>
+          </div>
+
+          <div class="week-bulk-actions" aria-label="Week actions">
+            <button
+              class="week-bulk-action-button"
+              type="button"
+              [disabled]="mealPlanMutationPending"
+              (click)="requestCopyLastWeek($event)"
+            >
+              <span aria-hidden="true">⧉</span> Copy last week
+            </button>
+            <button
+              class="week-bulk-action-button"
+              type="button"
+              [disabled]="mealPlanMutationPending || plannedMealCount === 0"
+              (click)="requestClearWeek($event)"
+            >
+              <span aria-hidden="true">⌫</span> Clear week
             </button>
           </div>
 
@@ -910,5 +978,74 @@
     >
       ×
     </button>
+  </div>
+}
+
+@if (weekBulkUndo; as bulkUndo) {
+  <div class="undo-toast" role="status" aria-live="polite" aria-atomic="true">
+    <span class="undo-toast-icon" aria-hidden="true">↶</span>
+    <p>{{ bulkUndo.label }}</p>
+    <button
+      class="undo-toast-action"
+      type="button"
+      (click)="undoWeekBulkAction()"
+      [disabled]="mealPlanMutationPending"
+    >
+      Undo
+    </button>
+    <button
+      class="undo-toast-close"
+      type="button"
+      (click)="dismissWeekBulkUndo()"
+      aria-label="Dismiss undo message"
+    >
+      ×
+    </button>
+  </div>
+}
+
+@if (weekBulkConfirm; as bulkConfirm) {
+  <div class="week-bulk-confirm-backdrop" (click)="cancelWeekBulkAction()">
+    <div
+      class="week-bulk-confirm"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="week-bulk-confirm-title"
+      aria-describedby="week-bulk-confirm-description"
+      cdkTrapFocus
+      [cdkTrapFocusAutoCapture]="true"
+      (click)="$event.stopPropagation()"
+    >
+      <strong id="week-bulk-confirm-title">
+        @if (bulkConfirm.kind === 'copy') {
+          Replace this week with last week's plan?
+        } @else {
+          Clear every meal this week?
+        }
+      </strong>
+      <p id="week-bulk-confirm-description">
+        @if (bulkConfirm.kind === 'copy') {
+          This replaces the {{ bulkConfirm.previousEntries.length }} planned {{ bulkConfirm.previousEntries.length === 1 ? 'meal' : 'meals' }} already on this week's plan with last week's. You can undo right after.
+        } @else {
+          This removes the {{ bulkConfirm.previousEntries.length }} planned {{ bulkConfirm.previousEntries.length === 1 ? 'meal' : 'meals' }} from this week. You can undo right after.
+        }
+      </p>
+      <div class="week-bulk-confirm-actions">
+        <button type="button" (click)="cancelWeekBulkAction()">Cancel</button>
+        <button
+          #weekBulkConfirmButton
+          class="confirm-delete-button"
+          type="button"
+          cdkFocusInitial
+          (click)="confirmWeekBulkAction()"
+        >
+          @if (bulkConfirm.kind === 'copy') {
+            Copy last week
+          } @else {
+            Clear week
+          }
+        </button>
+      </div>
+    </div>
   </div>
 }

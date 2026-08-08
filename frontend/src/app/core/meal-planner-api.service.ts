@@ -7,6 +7,7 @@ import {
   MealPlanMovePayload,
   MealPlanMoveResponse,
   MealPlanResponse,
+  MealPlanWeekApplyPayload,
   MealSlot,
   Recipe,
   RecipePayload,
@@ -51,5 +52,9 @@ export class MealPlannerApiService {
 
   moveMeal(payload: MealPlanMovePayload): Observable<MealPlanMoveResponse> {
     return this.http.post<MealPlanMoveResponse>('/api/meal-plan/move', payload);
+  }
+
+  applyWeek(payload: MealPlanWeekApplyPayload): Observable<MealPlanResponse> {
+    return this.http.put<MealPlanResponse>('/api/meal-plan/week', payload);
   }
 }

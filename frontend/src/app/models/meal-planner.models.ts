@@ -49,6 +49,17 @@ export interface MealPlanMoveResponse {
   origin: MealPlanEntry | null;
 }
 
+export interface MealPlanWeekEntryInput {
+  date: string;
+  slot: MealSlot;
+  recipe_id: number;
+}
+
+export interface MealPlanWeekApplyPayload {
+  week_start: string;
+  entries: MealPlanWeekEntryInput[];
+}
+
 export interface PlannerDay {
   date: Date;
   dateKey: string;

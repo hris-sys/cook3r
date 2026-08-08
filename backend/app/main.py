@@ -21,6 +21,7 @@ from app.schemas import (
     MealPlanMove,
     MealPlanMoveRead,
     MealPlanSlotUpdate,
+    MealPlanWeekApply,
     RecipeCreate,
     RecipeRead,
     RecipeUpdate,
@@ -237,11 +238,7 @@ def delete_recipe(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@api_router.get("/meal-plan", response_model=WeekMealPlanRead)
-def get_meal_plan(
-    week_start: DateValue,
-    session: Session = Depends(get_session),
-) -> WeekMealPlanRead:
+def _week_meal_plan_read(session: Session, week_start: DateValue) -> WeekMealPlanRead:
     week_end = week_start + timedelta(days=6)
     entries = list(
         session.scalars(
@@ -263,6 +260,104 @@ def get_meal_plan(
             for entry in entries
         ],
     )
+
+
+@api_router.get("/meal-plan", response_model=WeekMealPlanRead)
+def get_meal_plan(
+    week_start: DateValue,
+    session: Session = Depends(get_session),
+) -> WeekMealPlanRead:
+    return _week_meal_plan_read(session, week_start)
+
+
+@api_router.put("/meal-plan/week", response_model=WeekMealPlanRead)
+def apply_week_meal_plan(
+    payload: MealPlanWeekApply,
+    session: Session = Depends(get_session),
+) -> WeekMealPlanRead:
+    """Bulk-replace a week's occupied slots without touching recipe inventory.
+
+    Backs copy-week, clear-week, and their undos. Any (date, slot) in the
+    target week that is absent from ``payload.entries`` is cleared; slots
+    that displace an existing manual (inventory-consuming) assignment still
+    restore that recipe's serving, but nothing newly placed here consumes
+    one — see MealPlanEntry.consumes_serving.
+    """
+    week_start = payload.week_start
+    week_end = week_start + timedelta(days=6)
+
+    existing_entries = list(
+        session.scalars(
+            select(MealPlanEntry)
+            .where(MealPlanEntry.date.between(week_start, week_end))
+            .order_by(MealPlanEntry.date, MealPlanEntry.slot)
+            .with_for_update()
+        )
+    )
+    existing_by_location = {(entry.date, entry.slot): entry for entry in existing_entries}
+    desired_by_location = {
+        (entry.date, entry.slot.value): entry.recipe_id for entry in payload.entries
+    }
+
+    recipe_ids = {entry.recipe_id for entry in existing_entries} | {
+        entry.recipe_id for entry in payload.entries
+    }
+    recipes = _locked_recipes(session, *recipe_ids)
+
+    missing_recipe_ids = sorted(
+        {entry.recipe_id for entry in payload.entries} - recipes.keys()
+    )
+    if missing_recipe_ids:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Recipe(s) not found: {missing_recipe_ids}",
+        )
+
+    for location in set(existing_by_location) | set(desired_by_location):
+        entry_date, slot_value = location
+        existing = existing_by_location.get(location)
+        desired_recipe_id = desired_by_location.get(location)
+
+        if existing is None and desired_recipe_id is None:
+            continue
+
+        if desired_recipe_id is None:
+            recipe = recipes.get(existing.recipe_id)
+            if recipe is not None and existing.consumes_serving:
+                _restore_serving(recipe)
+            session.delete(existing)
+            continue
+
+        if existing is None:
+            session.add(
+                MealPlanEntry(
+                    date=entry_date,
+                    slot=slot_value,
+                    recipe_id=desired_recipe_id,
+                    consumes_serving=False,
+                )
+            )
+            continue
+
+        if existing.recipe_id == desired_recipe_id:
+            continue
+
+        recipe = recipes.get(existing.recipe_id)
+        if recipe is not None and existing.consumes_serving:
+            _restore_serving(recipe)
+        existing.recipe_id = desired_recipe_id
+        existing.consumes_serving = False
+
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This week's meal plan was updated concurrently.",
+        ) from exc
+
+    return _week_meal_plan_read(session, week_start)
 
 
 @api_router.put(
@@ -289,7 +384,7 @@ def put_meal_plan_slot(
         if entry is not None:
             recipes = _locked_recipes(session, entry.recipe_id)
             recipe = recipes.get(entry.recipe_id)
-            if recipe is not None:
+            if recipe is not None and entry.consumes_serving:
                 _restore_serving(recipe)
             session.delete(entry)
             session.commit()
@@ -317,13 +412,15 @@ def put_meal_plan_slot(
             date=date,
             slot=slot.value,
             recipe_id=recipe.id,
+            consumes_serving=True,
         )
         session.add(entry)
     else:
         displaced_recipe = recipes.get(entry.recipe_id)
-        if displaced_recipe is not None:
+        if displaced_recipe is not None and entry.consumes_serving:
             _restore_serving(displaced_recipe)
         entry.recipe_id = recipe.id
+        entry.consumes_serving = True
     recipe.total_servings -= 1
 
     try:
@@ -388,6 +485,10 @@ def move_meal_plan_entry(
         target_id = target.id
         origin_after_id = origin_id
         origin.recipe_id, target.recipe_id = target.recipe_id, origin.recipe_id
+        origin.consumes_serving, target.consumes_serving = (
+            target.consumes_serving,
+            origin.consumes_serving,
+        )
 
     try:
         session.commit()
@@ -430,7 +531,7 @@ def delete_meal_plan_slot(
     if entry is not None:
         recipes = _locked_recipes(session, entry.recipe_id)
         recipe = recipes.get(entry.recipe_id)
-        if recipe is not None:
+        if recipe is not None and entry.consumes_serving:
             _restore_serving(recipe)
         session.delete(entry)
         session.commit()

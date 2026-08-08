@@ -231,6 +231,155 @@ def test_move_and_swap_do_not_change_inventory(client: TestClient) -> None:
     assert after == before
 
 
+def test_apply_week_bulk_replace_is_inventory_neutral(client: TestClient) -> None:
+    recipes = {recipe["name"]: recipe for recipe in client.get("/api/recipes").json()}
+    pancakes = recipes["Pancakes"]
+    yogurt = recipes["Greek Yogurt Bowl"]
+    starting_servings = pancakes["total_servings"]
+
+    manual_url = "/api/meal-plan/slots/2026-08-03/breakfast"
+    assert (
+        client.put(manual_url, json={"recipe_id": pancakes["id"]}).status_code == 200
+    )
+    after_manual = client.get("/api/recipes").json()
+    assert (
+        next(r for r in after_manual if r["id"] == pancakes["id"])["total_servings"]
+        == starting_servings - 1
+    )
+
+    bulk_response = client.put(
+        "/api/meal-plan/week",
+        json={
+            "week_start": "2026-08-03",
+            "entries": [
+                {"date": "2026-08-03", "slot": "breakfast", "recipe_id": pancakes["id"]},
+                {"date": "2026-08-04", "slot": "breakfast", "recipe_id": pancakes["id"]},
+                {"date": "2026-08-05", "slot": "breakfast", "recipe_id": pancakes["id"]},
+            ],
+        },
+    )
+    assert bulk_response.status_code == 200
+    week = bulk_response.json()
+    assert {entry["date"] for entry in week["entries"]} == {
+        "2026-08-03",
+        "2026-08-04",
+        "2026-08-05",
+    }
+
+    after_bulk = {
+        r["id"]: r for r in client.get("/api/recipes").json()
+    }
+    assert after_bulk[pancakes["id"]]["total_servings"] == starting_servings - 1
+    assert after_bulk[pancakes["id"]]["planned_meal_count"] == 3
+
+    # Reapplying without 2026-08-03 clears the original manual entry (restoring
+    # its serving) and drops the bulk entry at 2026-08-04, while swapping the
+    # 2026-08-05 slot to a different recipe without touching either recipe's
+    # inventory.
+    second_bulk = client.put(
+        "/api/meal-plan/week",
+        json={
+            "week_start": "2026-08-03",
+            "entries": [
+                {"date": "2026-08-05", "slot": "breakfast", "recipe_id": yogurt["id"]},
+            ],
+        },
+    )
+    assert second_bulk.status_code == 200
+    assert [e["date"] for e in second_bulk.json()["entries"]] == ["2026-08-05"]
+
+    final = {r["id"]: r for r in client.get("/api/recipes").json()}
+    assert final[pancakes["id"]]["total_servings"] == starting_servings
+    assert final[pancakes["id"]]["planned_meal_count"] == 0
+    assert final[yogurt["id"]]["total_servings"] == yogurt["total_servings"]
+    assert final[yogurt["id"]]["planned_meal_count"] == 1
+
+
+def test_apply_week_validation(client: TestClient) -> None:
+    recipe = client.get("/api/recipes").json()[0]
+
+    out_of_week = client.put(
+        "/api/meal-plan/week",
+        json={
+            "week_start": "2026-08-03",
+            "entries": [
+                {"date": "2026-08-11", "slot": "breakfast", "recipe_id": recipe["id"]},
+            ],
+        },
+    )
+    assert out_of_week.status_code == 422
+
+    duplicate_slot = client.put(
+        "/api/meal-plan/week",
+        json={
+            "week_start": "2026-08-03",
+            "entries": [
+                {"date": "2026-08-03", "slot": "breakfast", "recipe_id": recipe["id"]},
+                {"date": "2026-08-03", "slot": "breakfast", "recipe_id": recipe["id"]},
+            ],
+        },
+    )
+    assert duplicate_slot.status_code == 422
+
+    missing_recipe = client.put(
+        "/api/meal-plan/week",
+        json={
+            "week_start": "2026-08-03",
+            "entries": [
+                {"date": "2026-08-03", "slot": "breakfast", "recipe_id": 999_999},
+            ],
+        },
+    )
+    assert missing_recipe.status_code == 404
+
+
+def test_manually_reassigning_a_bulk_entry_makes_it_consume_inventory(
+    client: TestClient,
+) -> None:
+    recipes = client.get("/api/recipes").json()
+    bulk_recipe, manual_recipe = recipes[0], recipes[1]
+    bulk_starting = bulk_recipe["total_servings"]
+    manual_starting = manual_recipe["total_servings"]
+
+    client.put(
+        "/api/meal-plan/week",
+        json={
+            "week_start": "2026-08-03",
+            "entries": [
+                {
+                    "date": "2026-08-03",
+                    "slot": "breakfast",
+                    "recipe_id": bulk_recipe["id"],
+                },
+            ],
+        },
+    )
+    unchanged = next(
+        r for r in client.get("/api/recipes").json() if r["id"] == bulk_recipe["id"]
+    )
+    assert unchanged["total_servings"] == bulk_starting
+
+    # Manually assigning a different recipe to a bulk-populated slot both
+    # restores nothing for the displaced (non-consuming) bulk recipe and
+    # consumes a serving for the newly, manually placed one.
+    slot_url = "/api/meal-plan/slots/2026-08-03/breakfast"
+    assert (
+        client.put(slot_url, json={"recipe_id": manual_recipe["id"]}).status_code
+        == 200
+    )
+    after_reassign = {
+        r["id"]: r["total_servings"] for r in client.get("/api/recipes").json()
+    }
+    assert after_reassign[bulk_recipe["id"]] == bulk_starting
+    assert after_reassign[manual_recipe["id"]] == manual_starting - 1
+
+    assert client.delete(slot_url).status_code == 204
+    after_clear = {
+        r["id"]: r["total_servings"] for r in client.get("/api/recipes").json()
+    }
+    assert after_clear[manual_recipe["id"]] == manual_starting
+
+
 def test_validation_and_missing_resources(client: TestClient) -> None:
     assert (
         client.put(

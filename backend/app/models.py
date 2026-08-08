@@ -4,6 +4,7 @@ from datetime import date as DateValue
 from enum import StrEnum
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     ForeignKey,
@@ -74,5 +75,10 @@ class MealPlanEntry(Base):
         ForeignKey("recipes.id", ondelete="CASCADE"),
         index=True,
     )
+    # Manual, single-slot assignments consume/restore recipe inventory.
+    # Bulk week operations (copy, clear, and their undos) intentionally do
+    # not, so this flag records which behavior applies when the entry is
+    # later displaced or cleared.
+    consumes_serving: Mapped[bool] = mapped_column(Boolean, default=True)
 
     recipe: Mapped[Recipe] = relationship(back_populates="meal_plan_entries")

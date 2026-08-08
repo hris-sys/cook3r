@@ -25,6 +25,7 @@ import { MealPlannerApiService } from './core/meal-planner-api.service';
 import {
   MEAL_SLOTS,
   MealPlanEntry,
+  MealPlanWeekEntryInput,
   MealSlot,
   MealType,
   PlannerDay,
@@ -69,6 +70,21 @@ interface UndoRemovalState {
   slot: MealSlot;
 }
 
+type WeekBulkActionKind = 'copy' | 'clear' | 'undo';
+
+interface WeekBulkAction {
+  kind: WeekBulkActionKind;
+  targetWeekStart: string;
+  desiredEntries: MealPlanWeekEntryInput[];
+  previousEntries: MealPlanWeekEntryInput[];
+}
+
+interface WeekBulkUndoState {
+  label: string;
+  targetWeekStart: string;
+  restoreEntries: MealPlanWeekEntryInput[];
+}
+
 @Component({
   selector: 'app-root',
   standalone: true,
@@ -98,6 +114,10 @@ export class AppComponent implements OnInit, OnDestroy {
   private emojiPaletteToggle?: ElementRef<HTMLButtonElement>;
   @ViewChild('deleteCancelButton')
   private deleteCancelButton?: ElementRef<HTMLButtonElement>;
+  @ViewChild('weekBulkConfirmButton')
+  private weekBulkConfirmButton?: ElementRef<HTMLButtonElement>;
+  @ViewChild('weekDatePickerInput')
+  private weekDatePickerInput?: ElementRef<HTMLInputElement>;
 
   readonly mealSlots = MEAL_SLOTS;
   readonly recipeCategories: ReadonlyArray<{
@@ -182,6 +202,10 @@ export class AppComponent implements OnInit, OnDestroy {
   slotPickerTargetDate = '';
   slotPickerTargetSlot: MealSlot = 'breakfast';
   undoRemoval: UndoRemovalState | null = null;
+  weekBulkConfirm: WeekBulkAction | null = null;
+  weekBulkUndo: WeekBulkUndoState | null = null;
+  weekActionPending = false;
+  isWeekDatePickerOpen = false;
   isRecipeManagerOpen = false;
   isRecipeEditorOpen = false;
   isEmojiPaletteOpen = false;
@@ -201,6 +225,9 @@ export class AppComponent implements OnInit, OnDestroy {
   private deleteReturnFocus: HTMLElement | null = null;
   private slotPickerTrigger: HTMLElement | null = null;
   private undoRemovalTimer: ReturnType<typeof setTimeout> | null = null;
+  private weekBulkConfirmTrigger: HTMLElement | null = null;
+  private weekDatePickerTrigger: HTMLElement | null = null;
+  private weekBulkUndoTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly canEnterRecipeLibrary = (
     drag: CdkDrag<any>,
@@ -238,6 +265,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.clearUndoRemovalTimer();
+    this.clearWeekBulkUndoTimer();
   }
 
   get weekLabel(): string {
@@ -345,6 +373,14 @@ export class AppComponent implements OnInit, OnDestroy {
 
   @HostListener('document:keydown.escape')
   closeOpenOverlayOnEscape(): void {
+    if (this.weekBulkConfirm) {
+      this.cancelWeekBulkAction();
+      return;
+    }
+    if (this.isWeekDatePickerOpen) {
+      this.closeWeekDatePicker();
+      return;
+    }
     if (this.slotPicker) {
       this.closeSlotPicker();
       return;
@@ -382,6 +418,17 @@ export class AppComponent implements OnInit, OnDestroy {
       !event.target.closest('.emoji-picker')
     ) {
       this.closeEmojiPalette(false);
+    }
+  }
+
+  @HostListener('document:click', ['$event'])
+  closeWeekDatePickerOnOutsideClick(event: MouseEvent): void {
+    if (
+      this.isWeekDatePickerOpen &&
+      event.target instanceof Element &&
+      !event.target.closest('.week-label-row')
+    ) {
+      this.closeWeekDatePicker(false);
     }
   }
 
@@ -779,6 +826,160 @@ export class AppComponent implements OnInit, OnDestroy {
     this.loadWeek();
   }
 
+  toggleWeekDatePicker(event?: Event): void {
+    if (this.isWeekDatePickerOpen) {
+      this.closeWeekDatePicker();
+      return;
+    }
+    if (this.mealPlanMutationPending) {
+      return;
+    }
+    this.weekDatePickerTrigger =
+      event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    this.isWeekDatePickerOpen = true;
+    setTimeout(() => this.weekDatePickerInput?.nativeElement.focus());
+  }
+
+  closeWeekDatePicker(restoreFocus = true): void {
+    if (!this.isWeekDatePickerOpen) {
+      return;
+    }
+    this.isWeekDatePickerOpen = false;
+    const trigger = this.weekDatePickerTrigger;
+    this.weekDatePickerTrigger = null;
+    if (restoreFocus && trigger?.isConnected) {
+      setTimeout(() => trigger.focus());
+    }
+  }
+
+  onWeekDatePicked(event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    if (!value) {
+      return;
+    }
+    this.dismissUndoRemoval();
+    this.weekStart = this.startOfWeek(this.parseDateKey(value));
+    this.setDays();
+    this.loadWeek();
+    this.closeWeekDatePicker(false);
+  }
+
+  requestCopyLastWeek(event?: Event): void {
+    if (this.mealPlanMutationPending) {
+      return;
+    }
+    this.weekBulkConfirmTrigger =
+      event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    const previousWeekKey = this.dateKey(this.addDays(this.weekStart, -7));
+    const targetWeekStart = this.dateKey(this.weekStart);
+
+    this.weekActionPending = true;
+    this.errorMessage = '';
+    this.api
+      .getMealPlan(previousWeekKey)
+      .pipe(finalize(() => (this.weekActionPending = false)))
+      .subscribe({
+        next: (previousWeekPlan) => {
+          if (previousWeekPlan.entries.length === 0) {
+            this.errorMessage = 'Last week has no planned meals to copy.';
+            this.weekBulkConfirmTrigger = null;
+            return;
+          }
+          const desiredEntries: MealPlanWeekEntryInput[] =
+            previousWeekPlan.entries.map((entry) => ({
+              date: this.dateKey(this.addDays(this.parseDateKey(entry.date), 7)),
+              slot: entry.slot,
+              recipe_id: entry.recipe_id,
+            }));
+          const action: WeekBulkAction = {
+            kind: 'copy',
+            targetWeekStart,
+            desiredEntries,
+            previousEntries: this.weekEntriesAsInput(this.entries),
+          };
+          if (this.entries.length > 0) {
+            this.weekBulkConfirm = action;
+            setTimeout(() => this.weekBulkConfirmButton?.nativeElement.focus());
+          } else {
+            this.weekBulkConfirmTrigger = null;
+            this.runWeekBulkAction(action, "Copied last week's plan.");
+          }
+        },
+        error: (error: HttpErrorResponse) => {
+          this.weekBulkConfirmTrigger = null;
+          this.errorMessage = this.apiErrorMessage(
+            error,
+            'We could not load last week to copy. Please try again.',
+          );
+        },
+      });
+  }
+
+  requestClearWeek(event?: Event): void {
+    if (this.mealPlanMutationPending || this.entries.length === 0) {
+      return;
+    }
+    this.weekBulkConfirmTrigger =
+      event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    this.weekBulkConfirm = {
+      kind: 'clear',
+      targetWeekStart: this.dateKey(this.weekStart),
+      desiredEntries: [],
+      previousEntries: this.weekEntriesAsInput(this.entries),
+    };
+    setTimeout(() => this.weekBulkConfirmButton?.nativeElement.focus());
+  }
+
+  confirmWeekBulkAction(): void {
+    const action = this.weekBulkConfirm;
+    if (!action) {
+      return;
+    }
+    this.weekBulkConfirm = null;
+    const trigger = this.weekBulkConfirmTrigger;
+    this.weekBulkConfirmTrigger = null;
+    if (trigger?.isConnected) {
+      setTimeout(() => trigger.focus());
+    }
+    const label =
+      action.kind === 'copy'
+        ? "Copied last week's plan."
+        : 'Cleared this week\'s plan.';
+    this.runWeekBulkAction(action, label);
+  }
+
+  cancelWeekBulkAction(): void {
+    this.weekBulkConfirm = null;
+    const trigger = this.weekBulkConfirmTrigger;
+    this.weekBulkConfirmTrigger = null;
+    if (trigger?.isConnected) {
+      setTimeout(() => trigger.focus());
+    }
+  }
+
+  undoWeekBulkAction(): void {
+    const undo = this.weekBulkUndo;
+    if (!undo || this.mealPlanMutationPending) {
+      return;
+    }
+    this.dismissWeekBulkUndo();
+    this.runWeekBulkAction(
+      {
+        kind: 'undo',
+        targetWeekStart: undo.targetWeekStart,
+        desiredEntries: undo.restoreEntries,
+        previousEntries: [],
+      },
+      'Restored the previous plan.',
+      false,
+    );
+  }
+
+  dismissWeekBulkUndo(): void {
+    this.clearWeekBulkUndoTimer();
+    this.weekBulkUndo = null;
+  }
+
   entryFor(date: string, slot: MealSlot): MealPlanEntry | undefined {
     return this.entries.find((entry) => entry.date === date && entry.slot === slot);
   }
@@ -788,7 +989,23 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   get mealPlanMutationPending(): boolean {
-    return this.busySlots.size > 0 || this.inventoryRefreshing;
+    return (
+      this.busySlots.size > 0 || this.inventoryRefreshing || this.weekActionPending
+    );
+  }
+
+  get totalSlotCount(): number {
+    return this.days.length * this.mealSlots.length;
+  }
+
+  get weekCoveragePercent(): number {
+    return this.totalSlotCount === 0
+      ? 0
+      : Math.round((this.plannedMealCount / this.totalSlotCount) * 100);
+  }
+
+  get distinctRecipeCountThisWeek(): number {
+    return new Set(this.entries.map((entry) => entry.recipe_id)).size;
   }
 
   recipeEmoji(recipe: Recipe): string {
@@ -1035,6 +1252,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private showUndoRemoval(entry: MealPlanEntry): void {
+    this.dismissWeekBulkUndo();
     this.clearUndoRemovalTimer();
     this.undoRemoval = {
       recipeId: entry.recipe_id,
@@ -1052,6 +1270,58 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.undoRemovalTimer !== null) {
       clearTimeout(this.undoRemovalTimer);
       this.undoRemovalTimer = null;
+    }
+  }
+
+  private runWeekBulkAction(
+    action: WeekBulkAction,
+    successLabel: string,
+    offerUndo = true,
+  ): void {
+    this.weekActionPending = true;
+    this.errorMessage = '';
+    this.api
+      .applyWeek({
+        week_start: action.targetWeekStart,
+        entries: action.desiredEntries,
+      })
+      .pipe(finalize(() => (this.weekActionPending = false)))
+      .subscribe({
+        next: (plan) => {
+          if (this.dateKey(this.weekStart) === action.targetWeekStart) {
+            this.entries = plan.entries;
+          }
+          this.reconcileRecipeInventory(
+            'The plan was updated, but inventory could not be refreshed. Reload to check the latest servings.',
+          );
+          if (offerUndo) {
+            this.showWeekBulkUndo(action, successLabel);
+          }
+        },
+        error: (error: HttpErrorResponse) => {
+          this.errorMessage = this.apiErrorMessage(
+            error,
+            'That action could not be completed. Please try again.',
+          );
+        },
+      });
+  }
+
+  private showWeekBulkUndo(action: WeekBulkAction, label: string): void {
+    this.dismissUndoRemoval();
+    this.clearWeekBulkUndoTimer();
+    this.weekBulkUndo = {
+      label,
+      targetWeekStart: action.targetWeekStart,
+      restoreEntries: action.previousEntries,
+    };
+    this.weekBulkUndoTimer = setTimeout(() => this.dismissWeekBulkUndo(), 8000);
+  }
+
+  private clearWeekBulkUndoTimer(): void {
+    if (this.weekBulkUndoTimer !== null) {
+      clearTimeout(this.weekBulkUndoTimer);
+      this.weekBulkUndoTimer = null;
     }
   }
 
@@ -1291,8 +1561,21 @@ export class AppComponent implements OnInit, OnDestroy {
     return `${year}-${month}-${day}`;
   }
 
+  private parseDateKey(value: string): Date {
+    const [year, month, day] = value.split('-').map(Number);
+    return new Date(year, month - 1, day);
+  }
+
   private slotKey(date: string, slot: MealSlot): string {
     return `${date}:${slot}`;
+  }
+
+  private weekEntriesAsInput(entries: MealPlanEntry[]): MealPlanWeekEntryInput[] {
+    return entries.map((entry) => ({
+      date: entry.date,
+      slot: entry.slot,
+      recipe_id: entry.recipe_id,
+    }));
   }
 
   private emptyRecipeDraft(): RecipeDraft {
