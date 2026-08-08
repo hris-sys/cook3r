@@ -1762,7 +1762,10 @@
   border: 1px solid var(--line);
   border-radius: 18px;
   box-shadow: 0 9px 28px rgba(33, 43, 35, 0.05);
+  margin: 0 0 18px;
+  max-width: 400px;
   padding: 19px;
+  width: 100%;
 }
 
 .editor-heading,
@@ -1795,17 +1798,29 @@
   }
 }
 
-.text-button {
-  background: transparent;
-  border: 0;
-  color: var(--green);
+.editor-close-button {
+  align-items: center;
+  background: #f3f1eb;
+  border: 1px solid #deddd5;
+  border-radius: 50%;
+  color: #72756d;
   cursor: pointer;
-  font-size: 10px;
-  font-weight: 800;
-  padding: 5px 0 5px 12px;
+  display: inline-flex;
+  font-size: 18px;
+  height: 30px;
+  justify-content: center;
+  line-height: 1;
+  padding: 0 0 2px;
+  width: 30px;
 
-  &:hover {
-    text-decoration: underline;
+  &:hover:not(:disabled) {
+    background: #e9e7df;
+    color: var(--ink);
+  }
+
+  &:disabled {
+    cursor: wait;
+    opacity: 0.55;
   }
 }
 
@@ -1857,8 +1872,9 @@
 
 .recipe-form {
   display: grid;
-  gap: 14px 12px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 360px;
 }
 
 .form-field {
@@ -1915,10 +1931,6 @@
   }
 }
 
-.form-field-wide {
-  grid-column: 1 / -1;
-}
-
 .emoji-field {
   border: 0;
   margin: 1px 0 0;
@@ -1939,42 +1951,49 @@
   }
 }
 
-.emoji-input-row {
+.emoji-selection {
   align-items: center;
+  background: #fbfaf6;
+  border: 1px solid #e1dfd7;
+  border-radius: 11px;
   display: grid;
   gap: 8px;
   grid-template-columns: 42px minmax(0, 1fr) auto;
+  padding: 7px;
+}
 
-  input {
-    background: #fbfaf6;
-    border: 1px solid #d9d7ce;
-    border-radius: 10px;
-    color: var(--ink);
-    height: 42px;
-    min-width: 0;
-    outline: none;
-    padding: 0 11px;
-    width: 100%;
+.emoji-selection-copy {
+  min-width: 0;
 
-    &:focus {
-      background: #fff;
-      border-color: var(--sage);
-      box-shadow: 0 0 0 3px rgba(119, 145, 116, 0.13);
-    }
+  strong,
+  small {
+    display: block;
   }
 
-  > button {
-    align-items: center;
-    background: #f1efe8;
-    border: 0;
-    border-radius: 8px;
-    color: #777970;
-    cursor: pointer;
-    display: inline-flex;
-    font-size: 17px;
-    height: 34px;
-    justify-content: center;
-    width: 34px;
+  strong {
+    font-size: 10px;
+  }
+
+  small {
+    color: var(--muted);
+    font-size: 8px;
+    line-height: 1.35;
+    margin-top: 2px;
+  }
+}
+
+.emoji-clear-button {
+  background: transparent;
+  border: 0;
+  color: #7c5c50;
+  cursor: pointer;
+  font-size: 8px;
+  font-weight: 800;
+  padding: 8px 6px;
+
+  &:hover {
+    color: #9b4e35;
+    text-decoration: underline;
   }
 }
 
@@ -1993,7 +2012,7 @@
 .emoji-presets {
   display: grid;
   gap: 6px;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   margin-top: 8px;
 
   button {
@@ -2014,6 +2033,59 @@
       border-color: #d8d8cf;
     }
 
+    &.is-selected {
+      background: #e9f1e6;
+      border-color: var(--sage);
+    }
+  }
+}
+
+.emoji-picker {
+  margin-top: 8px;
+  position: relative;
+}
+
+.emoji-palette-toggle {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--green);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 9px;
+  font-weight: 800;
+  gap: 5px;
+  padding: 5px 1px;
+}
+
+.emoji-palette-popover {
+  background: #fff;
+  border: 1px solid #d7d8cf;
+  border-radius: 12px;
+  box-shadow: 0 13px 32px rgba(28, 39, 31, 0.16);
+  display: grid;
+  gap: 5px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  left: 0;
+  margin-top: 4px;
+  padding: 8px;
+  position: absolute;
+  right: 0;
+  z-index: 30;
+
+  button {
+    align-items: center;
+    background: #f7f5ef;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 17px;
+    height: 34px;
+    justify-content: center;
+    padding: 0;
+
+    &:hover,
     &.is-selected {
       background: #e9f1e6;
       border-color: var(--sage);
@@ -2082,16 +2154,23 @@
 }
 
 .managed-recipes {
-  margin-top: 24px;
+  margin-top: 0;
 }
 
 .collection-heading {
-  align-items: flex-end;
-  margin: 0 3px 10px;
+  align-items: center;
+  margin: 0 3px 14px;
 
   h3 {
     font-size: 18px;
   }
+
+}
+
+.collection-heading-actions {
+  align-items: center;
+  display: flex;
+  gap: 8px;
 
   > span {
     align-items: center;
@@ -2108,6 +2187,31 @@
   }
 }
 
+.new-recipe-button {
+  align-items: center;
+  background: var(--green);
+  border: 1px solid var(--green);
+  border-radius: 10px;
+  box-shadow: 0 5px 13px rgba(49, 87, 67, 0.14);
+  color: #fff;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 9px;
+  font-weight: 850;
+  gap: 6px;
+  height: 35px;
+  padding: 0 12px;
+
+  span {
+    font-size: 15px;
+    line-height: 1;
+  }
+
+  &:hover {
+    background: #254936;
+  }
+}
+
 .managed-recipe-list {
   display: flex;
   flex-direction: column;
@@ -2118,8 +2222,13 @@
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 13px;
-  overflow: hidden;
+  overflow: visible;
+  position: relative;
   transition: border-color 140ms ease, box-shadow 140ms ease;
+
+  &.has-open-menu {
+    z-index: 20;
+  }
 
   &.is-editing {
     border-color: #a9bba6;
@@ -2171,6 +2280,12 @@
   }
 }
 
+.recipe-usage {
+  color: #7a827a !important;
+  font-size: 8px !important;
+  margin-top: 2px !important;
+}
+
 .managed-recipe-emoji {
   align-items: center;
   background: #f2efe6;
@@ -2182,42 +2297,100 @@
   width: 38px;
 }
 
-.managed-recipe-actions {
-  display: flex;
-  gap: 5px;
+.managed-recipe-menu {
+  position: relative;
+}
+
+.recipe-overflow-button {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #747a73;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 11px;
+  height: 32px;
+  justify-content: center;
+  opacity: 0;
+  padding: 0;
+  transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+  width: 36px;
+
+  &:hover,
+  &[aria-expanded='true'] {
+    background: #f1f0ea;
+    border-color: #d9d8d0;
+  }
+
+  &:disabled {
+    cursor: wait;
+    opacity: 0.55;
+  }
+}
+
+.managed-recipe:hover .recipe-overflow-button,
+.managed-recipe:focus-within .recipe-overflow-button,
+.managed-recipe.has-open-menu .recipe-overflow-button {
+  opacity: 1;
+}
+
+.recipe-actions-popover {
+  background: #fff;
+  border: 1px solid #d9d8d0;
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(26, 37, 29, 0.18);
+  display: grid;
+  min-width: 124px;
+  padding: 5px;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 5px);
+  z-index: 30;
 
   button {
+    align-items: center;
     background: transparent;
-    border: 1px solid #dbdad2;
-    border-radius: 8px;
+    border: 0;
+    border-radius: 7px;
+    color: var(--ink);
     cursor: pointer;
+    display: flex;
     font-size: 9px;
     font-weight: 750;
-    height: 29px;
+    gap: 8px;
+    min-height: 31px;
     padding: 0 9px;
+    text-align: left;
+    width: 100%;
 
-    &:disabled {
-      cursor: wait;
-      opacity: 0.55;
+    &:hover {
+      background: #f2f2ec;
+    }
+
+    &.danger-action {
+      color: #9a553c;
+
+      &:hover {
+        background: #fff0e9;
+      }
     }
   }
 }
 
-.edit-recipe-button {
-  color: var(--green);
-
-  &:hover:not(:disabled) {
-    background: #edf3ea;
-    border-color: #bdcbb9;
-  }
+.managed-recipe:last-child .recipe-actions-popover {
+  bottom: calc(100% + 5px);
+  top: auto;
 }
 
-.delete-recipe-button {
-  color: #9a553c;
+.recipe-manager button:focus-visible {
+  outline: 3px solid rgba(68, 106, 80, 0.32);
+  outline-offset: 2px;
+}
 
-  &:hover:not(:disabled) {
-    background: #fff0e9;
-    border-color: #e6b9a5;
+@media (hover: none), (pointer: coarse) {
+  .recipe-overflow-button {
+    opacity: 1;
   }
 }
 
@@ -2225,35 +2398,47 @@
   align-items: center;
   background: #fff2ec;
   border-top: 1px solid #efd0c2;
+  border-radius: 0 0 12px 12px;
   display: flex;
   gap: 14px;
   justify-content: space-between;
   padding: 10px 11px;
 
+  > div:first-child {
+    min-width: 0;
+
+    > strong {
+      color: #673c2e;
+      display: block;
+      font-size: 10px;
+      margin-bottom: 3px;
+    }
+  }
+
   p {
     color: #80503d;
-    flex: 1;
     font-size: 9px;
     line-height: 1.45;
     margin: 0;
   }
 
-  > div {
+  .delete-confirmation-actions {
     display: flex;
     flex: 0 0 auto;
     gap: 5px;
-  }
+    justify-content: flex-end;
 
-  button {
-    background: #fff;
-    border: 1px solid #e1c1b3;
-    border-radius: 7px;
-    color: #76594e;
-    cursor: pointer;
-    font-size: 8px;
-    font-weight: 800;
-    height: 28px;
-    padding: 0 8px;
+    button {
+      background: #fff;
+      border: 1px solid #e1c1b3;
+      border-radius: 7px;
+      color: #76594e;
+      cursor: pointer;
+      font-size: 8px;
+      font-weight: 800;
+      min-height: 30px;
+      padding: 0 9px;
+    }
   }
 
   .confirm-delete-button {
@@ -2262,7 +2447,7 @@
     color: #fff;
 
     &:disabled {
-      cursor: wait;
+      cursor: not-allowed;
       opacity: 0.6;
     }
   }
@@ -2455,11 +2640,7 @@
   }
 
   .managed-recipe-summary {
-    grid-template-columns: 38px minmax(0, 1fr);
-  }
-
-  .managed-recipe-actions {
-    grid-column: 2;
+    grid-template-columns: 38px minmax(0, 1fr) auto;
   }
 
   .delete-confirmation {
@@ -2467,7 +2648,7 @@
     flex-direction: column;
     gap: 8px;
 
-    > div {
+    .delete-confirmation-actions {
       justify-content: flex-end;
     }
   }
@@ -2492,6 +2673,16 @@
   .view-toggle button {
     flex: 1;
     justify-content: center;
+  }
+
+  .collection-heading {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .collection-heading-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 
   .recipe-form {
@@ -2523,6 +2714,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .manage-recipes-button,
+  .recipe-manager,
+  .recipe-manager-backdrop,
+  .managed-recipe,
+  .recipe-overflow-button,
   .recipe-category,
   .recipe-card,
   .recipe-select-button,
@@ -2539,6 +2734,12 @@
   }
 
   .recipe-skeleton {
+    animation: none;
+  }
+
+  .recipe-manager,
+  .recipe-manager-backdrop,
+  .button-spinner {
     animation: none;
   }
 }

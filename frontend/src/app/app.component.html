@@ -33,7 +33,12 @@
           <p class="eyebrow">Your collection</p>
           <h1>Recipes</h1>
         </div>
-        <button class="manage-recipes-button" type="button" (click)="openRecipeManager()">
+        <button
+          #manageRecipesButton
+          class="manage-recipes-button"
+          type="button"
+          (click)="openRecipeManager()"
+        >
           <span aria-hidden="true">+</span>
           Manage
         </button>
@@ -550,13 +555,15 @@
       role="dialog"
       aria-modal="true"
       aria-labelledby="recipe-manager-title"
+      cdkTrapFocus
+      [cdkTrapFocusAutoCapture]="true"
       (click)="$event.stopPropagation()"
     >
       <header class="manager-header">
         <div>
           <p class="eyebrow">Your collection</p>
           <h2 id="recipe-manager-title">Manage recipes</h2>
-          <p>Create new meals or keep your collection up to date.</p>
+          <p>Review, create, and update recipes in your collection.</p>
         </div>
         <button
           class="manager-close-button"
@@ -569,17 +576,25 @@
       </header>
 
       <div class="manager-body">
-        <section class="recipe-editor" aria-labelledby="recipe-editor-title">
-          <div class="editor-heading">
+        <section class="managed-recipes" aria-labelledby="managed-recipes-title">
+          <div class="collection-heading">
             <div>
-              <span>{{ recipeFormMode === 'edit' ? 'Editing recipe' : 'New recipe' }}</span>
-              <h3 id="recipe-editor-title">{{ recipeFormTitle }}</h3>
+              <p class="eyebrow">Recipe collection</p>
+              <h3 id="managed-recipes-title">All recipes</h3>
             </div>
-            @if (recipeFormMode === 'edit') {
-              <button class="text-button" type="button" (click)="startCreateRecipe()">
-                + New recipe
+            <div class="collection-heading-actions">
+              <span>{{ recipes.length }}</span>
+              <button
+                #managerNewRecipeButton
+                class="new-recipe-button"
+                type="button"
+                cdkFocusInitial
+                (click)="startCreateRecipe()"
+              >
+                <span aria-hidden="true">+</span>
+                New recipe
               </button>
-            }
+            </div>
           </div>
 
           @if (recipeManagementError) {
@@ -595,118 +610,173 @@
             </div>
           }
 
-          <form
-            class="recipe-form"
-            #recipeFormRef="ngForm"
-            (ngSubmit)="saveRecipe(recipeFormRef.valid)"
-          >
-            <label class="form-field form-field-wide">
-              <span>Name</span>
-              <input
-                type="text"
-                name="recipeName"
-                [(ngModel)]="recipeDraft.name"
-                #recipeName="ngModel"
-                required
-                maxlength="120"
-                autocomplete="off"
-                placeholder="e.g. Sunday pancakes"
-              />
-              @if (recipeName.invalid && (recipeName.touched || recipeFormRef.submitted)) {
-                <small>Please give your recipe a name.</small>
-              }
-            </label>
-
-            <label class="form-field">
-              <span>Available servings</span>
-              <input
-                type="number"
-                name="totalServings"
-                [(ngModel)]="recipeDraft.total_servings"
-                #totalServings="ngModel"
-                required
-                min="0"
-                max="100"
-                step="1"
-                inputmode="numeric"
-              />
-              @if (totalServings.invalid && (totalServings.touched || recipeFormRef.submitted)) {
-                <small>Choose between 0 and 100 servings.</small>
-              }
-            </label>
-
-            <label class="form-field">
-              <span>Meal time</span>
-              <select
-                name="mealType"
-                [(ngModel)]="recipeDraft.meal_type"
-                required
-              >
-                @for (category of recipeCategories; track category.type) {
-                  <option [ngValue]="category.type">{{ category.label }}</option>
-                }
-              </select>
-            </label>
-
-            <fieldset class="emoji-field form-field-wide">
-              <legend>Meal emoji <small>Optional</small></legend>
-              <div class="emoji-input-row">
-                <span class="emoji-preview" aria-hidden="true">{{ recipeDraft.emoji || '🍽️' }}</span>
-                <input
-                  type="text"
-                  name="recipeEmoji"
-                  [(ngModel)]="recipeDraft.emoji"
-                  maxlength="12"
-                  autocomplete="off"
-                  aria-label="Custom meal emoji"
-                  placeholder="Paste an emoji"
-                />
-                @if (recipeDraft.emoji) {
-                  <button type="button" (click)="clearRecipeEmoji()" aria-label="Clear meal emoji">×</button>
-                }
-              </div>
-              <div class="emoji-presets" aria-label="Suggested meal emojis">
-                @for (emoji of emojiPresets; track emoji) {
-                  <button
-                    type="button"
-                    [class.is-selected]="recipeDraft.emoji === emoji"
-                    [attr.aria-pressed]="recipeDraft.emoji === emoji"
-                    (click)="chooseRecipeEmoji(emoji)"
-                  >
-                    {{ emoji }}
-                  </button>
-                }
-              </div>
-            </fieldset>
-
-            <div class="form-actions form-field-wide">
-              @if (recipeFormMode === 'edit') {
-                <button class="secondary-button" type="button" (click)="startCreateRecipe()">
-                  Cancel edit
+          @if (isRecipeEditorOpen) {
+            <section class="recipe-editor" aria-labelledby="recipe-editor-title">
+              <div class="editor-heading">
+                <div>
+                  <span>{{ recipeFormMode === 'edit' ? 'Editing recipe' : 'New recipe' }}</span>
+                  <h3 id="recipe-editor-title">{{ recipeFormTitle }}</h3>
+                </div>
+                <button
+                  class="editor-close-button"
+                  type="button"
+                  (click)="closeRecipeEditor()"
+                  [disabled]="recipeSaving"
+                  aria-label="Close recipe form"
+                >
+                  ×
                 </button>
-              }
-              <button
-                class="primary-button"
-                type="submit"
-                [disabled]="recipeSaving"
-              >
-                @if (recipeSaving) {
-                  <span class="button-spinner" aria-hidden="true"></span>
-                }
-                {{ recipeFormActionLabel }}
-              </button>
-            </div>
-          </form>
-        </section>
+              </div>
 
-        <section class="managed-recipes" aria-labelledby="managed-recipes-title">
-          <div class="collection-heading">
-            <div>
-              <p class="eyebrow">Recipe collection</p>
-              <h3 id="managed-recipes-title">All recipes</h3>
-            </div>
-            <span>{{ recipes.length }}</span>
-          </div>
+              <form
+                class="recipe-form"
+                #recipeFormRef="ngForm"
+                (ngSubmit)="saveRecipe(recipeFormRef.valid)"
+              >
+                <label class="form-field">
+                  <span>Name</span>
+                  <input
+                    #recipeNameInput
+                    type="text"
+                    name="recipeName"
+                    [ngModel]="recipeDraft.name"
+                    (ngModelChange)="onRecipeNameChange($event)"
+                    #recipeName="ngModel"
+                    required
+                    maxlength="120"
+                    autocomplete="off"
+                    placeholder="e.g. Sunday pancakes"
+                  />
+                  @if (recipeName.invalid && (recipeName.touched || recipeFormRef.submitted)) {
+                    <small>Please give your recipe a name.</small>
+                  }
+                </label>
+
+                <label class="form-field">
+                  <span>Meal time</span>
+                  <select
+                    name="mealType"
+                    [ngModel]="recipeDraft.meal_type"
+                    (ngModelChange)="onRecipeMealTypeChange($event)"
+                    required
+                  >
+                    @for (category of recipeCategories; track category.type) {
+                      <option [ngValue]="category.type">{{ category.label }}</option>
+                    }
+                  </select>
+                </label>
+
+                <label class="form-field">
+                  <span>Servings</span>
+                  <input
+                    type="number"
+                    name="totalServings"
+                    [(ngModel)]="recipeDraft.total_servings"
+                    #totalServings="ngModel"
+                    required
+                    min="0"
+                    max="100"
+                    step="1"
+                    inputmode="numeric"
+                  />
+                  @if (totalServings.invalid && (totalServings.touched || recipeFormRef.submitted)) {
+                    <small>Choose between 0 and 100 servings.</small>
+                  }
+                </label>
+
+                <fieldset class="emoji-field">
+                  <legend>Emoji <small>Optional</small></legend>
+                  <div class="emoji-selection">
+                    <span class="emoji-preview" aria-hidden="true">{{ recipeDraft.emoji || '🍽️' }}</span>
+                    <div class="emoji-selection-copy">
+                      <strong>{{ recipeDraft.emoji ? 'Recipe emoji' : 'No emoji selected' }}</strong>
+                      <small>{{ recipeDraft.emoji ? 'Choose another below, or clear it.' : 'We suggest one as you type a name.' }}</small>
+                    </div>
+                    @if (recipeDraft.emoji) {
+                      <button
+                        class="emoji-clear-button"
+                        type="button"
+                        (click)="clearRecipeEmoji()"
+                        aria-label="Clear recipe emoji"
+                      >
+                        Clear
+                      </button>
+                    }
+                  </div>
+
+                  <div class="emoji-presets" role="group" aria-label="Suggested recipe emojis">
+                    @for (emoji of emojiPresets; track emoji) {
+                      <button
+                        type="button"
+                        [class.is-selected]="recipeDraft.emoji === emoji"
+                        [attr.aria-pressed]="recipeDraft.emoji === emoji"
+                        [attr.aria-label]="'Choose ' + emoji + ' emoji'"
+                        (click)="chooseRecipeEmoji(emoji)"
+                      >
+                        {{ emoji }}
+                      </button>
+                    }
+                  </div>
+
+                  <div class="emoji-picker">
+                    <button
+                      #emojiPaletteToggle
+                      class="emoji-palette-toggle"
+                      type="button"
+                      [attr.aria-expanded]="isEmojiPaletteOpen"
+                      aria-controls="recipe-emoji-palette"
+                      (click)="toggleEmojiPalette()"
+                    >
+                      {{ isEmojiPaletteOpen ? 'Fewer emojis' : 'More emojis' }}
+                      <span aria-hidden="true">{{ isEmojiPaletteOpen ? '▴' : '▾' }}</span>
+                    </button>
+                    @if (isEmojiPaletteOpen) {
+                      <div
+                        id="recipe-emoji-palette"
+                        class="emoji-palette-popover"
+                        role="group"
+                        aria-label="More recipe emojis"
+                      >
+                        @for (option of emojiPalette; track option.emoji) {
+                          <button
+                            type="button"
+                            [class.is-selected]="recipeDraft.emoji === option.emoji"
+                            [attr.aria-pressed]="recipeDraft.emoji === option.emoji"
+                            [attr.aria-label]="'Choose ' + option.label + ' emoji'"
+                            [title]="option.label"
+                            (click)="chooseRecipeEmoji(option.emoji)"
+                          >
+                            {{ option.emoji }}
+                          </button>
+                        }
+                      </div>
+                    }
+                  </div>
+                </fieldset>
+
+                <div class="form-actions">
+                  <button
+                    class="secondary-button"
+                    type="button"
+                    (click)="closeRecipeEditor()"
+                    [disabled]="recipeSaving"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    class="primary-button"
+                    type="submit"
+                    [disabled]="recipeSaving"
+                  >
+                    @if (recipeSaving) {
+                      <span class="button-spinner" aria-hidden="true"></span>
+                    }
+                    {{ recipeFormActionLabel }}
+                  </button>
+                </div>
+              </form>
+            </section>
+          }
 
           <div class="managed-recipe-list">
             @for (recipe of recipes; track recipe.id) {
@@ -714,6 +784,7 @@
                 class="managed-recipe"
                 [class.is-editing]="editingRecipeId === recipe.id"
                 [class.is-confirming-delete]="deleteCandidateId === recipe.id"
+                [class.has-open-menu]="openRecipeMenuId === recipe.id"
                 [class.is-run-out]="!hasAvailableServings(recipe)"
               >
                 <div class="managed-recipe-summary">
@@ -723,42 +794,83 @@
                     <small>
                       {{ mealTypeLabel(recipe.meal_type) }} · {{ servingsLeftLabel(recipe) }}
                     </small>
+                    <small class="recipe-usage">{{ recipeUsageLabel(recipe) }}</small>
                   </div>
-                  <div class="managed-recipe-actions">
+                  <div class="managed-recipe-menu">
                     <button
-                      class="edit-recipe-button"
+                      class="recipe-overflow-button"
                       type="button"
-                      (click)="startEditRecipe(recipe)"
+                      [attr.aria-expanded]="openRecipeMenuId === recipe.id"
+                      [attr.aria-controls]="'recipe-actions-' + recipe.id"
+                      [attr.aria-label]="'Actions for ' + recipe.name"
+                      (click)="toggleRecipeMenu(recipe.id, $event)"
                       [disabled]="deletingRecipeId === recipe.id"
                     >
-                      Edit
+                      <span aria-hidden="true">•••</span>
                     </button>
-                    <button
-                      class="delete-recipe-button"
-                      type="button"
-                      (click)="requestRecipeDelete(recipe.id)"
-                      [disabled]="deletingRecipeId === recipe.id"
-                      [attr.aria-label]="'Delete ' + recipe.name"
-                    >
-                      Delete
-                    </button>
+                    @if (openRecipeMenuId === recipe.id) {
+                      <div
+                        class="recipe-actions-popover"
+                        [id]="'recipe-actions-' + recipe.id"
+                        role="group"
+                        [attr.aria-label]="'Actions for ' + recipe.name"
+                      >
+                        <button type="button" (click)="startEditRecipe(recipe)">
+                          <span aria-hidden="true">✎</span>
+                          Edit
+                        </button>
+                        <button
+                          class="danger-action"
+                          type="button"
+                          (click)="requestRecipeDelete(recipe.id)"
+                        >
+                          <span aria-hidden="true">⌫</span>
+                          Delete
+                        </button>
+                      </div>
+                    }
                   </div>
                 </div>
 
                 @if (deleteCandidateId === recipe.id) {
-                  <div class="delete-confirmation">
-                    <p>
-                      Delete <strong>{{ recipe.name }}</strong>? This recipe and every scheduled use will be removed.
-                    </p>
+                  <div
+                    class="delete-confirmation"
+                    role="group"
+                    [attr.aria-labelledby]="'delete-recipe-title-' + recipe.id"
+                    [attr.aria-describedby]="'delete-recipe-description-' + recipe.id"
+                  >
                     <div>
-                      <button type="button" (click)="cancelRecipeDelete()">Keep recipe</button>
+                      <strong [id]="'delete-recipe-title-' + recipe.id">
+                        Delete {{ recipe.name }}?
+                      </strong>
+                      <p [id]="'delete-recipe-description-' + recipe.id">
+                        {{ recipeUsageLabel(recipe) }}.
+                        @if (plannedMealUsageCount(recipe) > 0) {
+                          Remove it from those meal slots before deleting this recipe.
+                        } @else {
+                          This removes it from your recipe collection.
+                        }
+                      </p>
+                    </div>
+                    <div class="delete-confirmation-actions">
+                      <button
+                        #deleteCancelButton
+                        type="button"
+                        (click)="cancelRecipeDelete()"
+                      >
+                        Keep recipe
+                      </button>
                       <button
                         class="confirm-delete-button"
                         type="button"
                         (click)="confirmRecipeDelete(recipe)"
-                        [disabled]="deletingRecipeId === recipe.id"
+                        [disabled]="deletingRecipeId === recipe.id || plannedMealUsageCount(recipe) > 0"
                       >
-                        {{ deletingRecipeId === recipe.id ? 'Deleting…' : 'Yes, delete' }}
+                        @if (plannedMealUsageCount(recipe) > 0) {
+                          Remove planned meals first
+                        } @else {
+                          {{ deletingRecipeId === recipe.id ? 'Deleting…' : 'Delete recipe' }}
+                        }
                       </button>
                     </div>
                   </div>
@@ -768,7 +880,7 @@
               <div class="empty-managed-recipes">
                 <span>🍽️</span>
                 <strong>Your collection is empty</strong>
-                <p>Create your first recipe with the form above.</p>
+                <p>Choose New recipe to add your first one.</p>
               </div>
             }
           </div>

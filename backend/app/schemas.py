@@ -67,6 +67,7 @@ class RecipeRead(BaseModel):
     meal_type: MealType
     total_servings: int
     emoji: str | None
+    planned_meal_count: int = Field(ge=0)
 
     model_config = ConfigDict(from_attributes=True)
 

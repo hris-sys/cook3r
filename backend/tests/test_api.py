@@ -131,7 +131,7 @@ def test_assign_replace_clear_and_list_meal_plan_slot(client: TestClient) -> Non
     )
 
 
-def test_delete_slot_is_idempotent_and_recipe_delete_cascades(
+def test_delete_slot_is_idempotent_and_recipe_delete_is_blocked_while_used(
     client: TestClient,
 ) -> None:
     recipe = client.post(
@@ -145,12 +145,20 @@ def test_delete_slot_is_idempotent_and_recipe_delete_cascades(
     slot_url = "/api/meal-plan/slots/2026-08-06/lunch"
     assert client.put(slot_url, json={"recipe_id": recipe["id"]}).status_code == 200
 
-    assert client.delete(f"/api/recipes/{recipe['id']}").status_code == 204
+    blocked = client.delete(f"/api/recipes/{recipe['id']}")
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"] == (
+        "This recipe is used in 1 planned meal. "
+        "Remove those meals before deleting the recipe."
+    )
     plan = client.get("/api/meal-plan", params={"week_start": "2026-08-03"})
-    assert plan.json()["entries"] == []
+    assert len(plan.json()["entries"]) == 1
 
     assert client.delete(slot_url).status_code == 204
     assert client.delete(slot_url).status_code == 204
+    assert client.delete(f"/api/recipes/{recipe['id']}").status_code == 204
+    plan = client.get("/api/meal-plan", params={"week_start": "2026-08-03"})
+    assert plan.json()["entries"] == []
 
 
 def test_exhausted_recipe_cannot_be_scheduled(client: TestClient) -> None:

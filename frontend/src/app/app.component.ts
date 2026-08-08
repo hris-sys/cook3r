@@ -88,6 +88,16 @@ export class AppComponent implements OnInit, OnDestroy {
   @ViewChild('recipeFormRef') private recipeForm?: NgForm;
   @ViewChild('recipeSearchInput')
   private recipeSearchInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('manageRecipesButton')
+  private manageRecipesButton?: ElementRef<HTMLButtonElement>;
+  @ViewChild('managerNewRecipeButton')
+  private managerNewRecipeButton?: ElementRef<HTMLButtonElement>;
+  @ViewChild('recipeNameInput')
+  private recipeNameInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('emojiPaletteToggle')
+  private emojiPaletteToggle?: ElementRef<HTMLButtonElement>;
+  @ViewChild('deleteCancelButton')
+  private deleteCancelButton?: ElementRef<HTMLButtonElement>;
 
   readonly mealSlots = MEAL_SLOTS;
   readonly recipeCategories: ReadonlyArray<{
@@ -120,6 +130,38 @@ export class AppComponent implements OnInit, OnDestroy {
     '🌮',
     '🍎',
   ] as const;
+  readonly emojiPalette = [
+    { emoji: '🧇', label: 'waffle' },
+    { emoji: '🥯', label: 'bagel' },
+    { emoji: '🍞', label: 'bread' },
+    { emoji: '🧀', label: 'cheese' },
+    { emoji: '🥑', label: 'avocado' },
+    { emoji: '🥦', label: 'broccoli' },
+    { emoji: '🌽', label: 'corn' },
+    { emoji: '🥔', label: 'potato' },
+    { emoji: '🫘', label: 'beans' },
+    { emoji: '🥙', label: 'stuffed flatbread' },
+    { emoji: '🍔', label: 'burger' },
+    { emoji: '🍕', label: 'pizza' },
+    { emoji: '🍣', label: 'sushi' },
+    { emoji: '🍤', label: 'shrimp' },
+    { emoji: '🥟', label: 'dumplings' },
+    { emoji: '🥘', label: 'pan meal' },
+    { emoji: '🍚', label: 'rice' },
+    { emoji: '🍗', label: 'chicken' },
+    { emoji: '🥩', label: 'steak' },
+    { emoji: '🐟', label: 'fish' },
+    { emoji: '🍇', label: 'grapes' },
+    { emoji: '🍓', label: 'strawberry' },
+    { emoji: '🫐', label: 'blueberries' },
+    { emoji: '🍌', label: 'banana' },
+    { emoji: '🥜', label: 'nuts' },
+    { emoji: '🍪', label: 'cookie' },
+    { emoji: '🍰', label: 'cake' },
+    { emoji: '🧁', label: 'cupcake' },
+    { emoji: '🥤', label: 'smoothie' },
+    { emoji: '☕', label: 'hot drink' },
+  ] as const;
 
   weekStart = this.startOfWeek(new Date());
   days: PlannerDay[] = [];
@@ -141,6 +183,9 @@ export class AppComponent implements OnInit, OnDestroy {
   slotPickerTargetSlot: MealSlot = 'breakfast';
   undoRemoval: UndoRemovalState | null = null;
   isRecipeManagerOpen = false;
+  isRecipeEditorOpen = false;
+  isEmojiPaletteOpen = false;
+  openRecipeMenuId: number | null = null;
   recipeFormMode: RecipeFormMode = 'create';
   editingRecipeId: number | null = null;
   private defaultRecipeMealType: MealType = 'breakfast';
@@ -148,9 +193,12 @@ export class AppComponent implements OnInit, OnDestroy {
   recipeSaving = false;
   deletingRecipeId: number | null = null;
   deleteCandidateId: number | null = null;
+  emojiChoiceExplicit = false;
   recipeManagementError = '';
   recipeManagementNotice = '';
   private calendarViewWasChosen = false;
+  private recipeMenuTrigger: HTMLElement | null = null;
+  private deleteReturnFocus: HTMLElement | null = null;
   private slotPickerTrigger: HTMLElement | null = null;
   private undoRemovalTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -302,7 +350,38 @@ export class AppComponent implements OnInit, OnDestroy {
       return;
     }
     if (this.isRecipeManagerOpen) {
+      if (this.isEmojiPaletteOpen) {
+        this.closeEmojiPalette();
+        return;
+      }
+      if (this.openRecipeMenuId !== null) {
+        this.closeRecipeMenu();
+        return;
+      }
+      if (this.deleteCandidateId !== null) {
+        this.cancelRecipeDelete();
+        return;
+      }
       this.closeRecipeManager();
+    }
+  }
+
+  @HostListener('document:click', ['$event'])
+  closeManagerPopoversOnOutsideClick(event: MouseEvent): void {
+    if (!this.isRecipeManagerOpen || !(event.target instanceof Element)) {
+      return;
+    }
+    if (
+      this.openRecipeMenuId !== null &&
+      !event.target.closest('.managed-recipe-menu')
+    ) {
+      this.closeRecipeMenu(false);
+    }
+    if (
+      this.isEmojiPaletteOpen &&
+      !event.target.closest('.emoji-picker')
+    ) {
+      this.closeEmojiPalette(false);
     }
   }
 
@@ -401,27 +480,41 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   openRecipeManager(): void {
+    this.resetRecipeEditorState();
+    this.recipeManagementError = '';
+    this.recipeManagementNotice = '';
     this.isRecipeManagerOpen = true;
-    this.startCreateRecipe();
+    this.refreshRecipesForManager();
   }
 
   closeRecipeManager(): void {
     this.isRecipeManagerOpen = false;
-    this.startCreateRecipe();
+    this.resetRecipeEditorState();
+    setTimeout(() => this.manageRecipesButton?.nativeElement.focus());
   }
 
   startCreateRecipe(): void {
+    this.closeRecipeMenu(false);
+    this.closeEmojiPalette(false);
+    this.isRecipeEditorOpen = true;
     this.recipeFormMode = 'create';
     this.editingRecipeId = null;
+    this.emojiChoiceExplicit = false;
     this.setRecipeDraft(this.emptyRecipeDraft());
     this.deleteCandidateId = null;
+    this.deleteReturnFocus = null;
     this.recipeManagementError = '';
     this.recipeManagementNotice = '';
+    this.focusRecipeName();
   }
 
   startEditRecipe(recipe: Recipe): void {
+    this.closeRecipeMenu(false);
+    this.closeEmojiPalette(false);
+    this.isRecipeEditorOpen = true;
     this.recipeFormMode = 'edit';
     this.editingRecipeId = recipe.id;
+    this.emojiChoiceExplicit = Boolean(recipe.emoji?.trim());
     this.setRecipeDraft({
       name: recipe.name,
       total_servings: recipe.total_servings,
@@ -429,16 +522,88 @@ export class AppComponent implements OnInit, OnDestroy {
       emoji: recipe.emoji ?? '',
     });
     this.deleteCandidateId = null;
+    this.deleteReturnFocus = null;
     this.recipeManagementError = '';
     this.recipeManagementNotice = '';
+    this.focusRecipeName();
+  }
+
+  closeRecipeEditor(restoreFocus = true): void {
+    this.resetRecipeEditorState();
+    if (restoreFocus) {
+      setTimeout(() => this.managerNewRecipeButton?.nativeElement.focus());
+    }
+  }
+
+  onRecipeNameChange(name: string): void {
+    this.recipeDraft.name = name;
+    this.applySuggestedEmoji();
+  }
+
+  onRecipeMealTypeChange(mealType: MealType): void {
+    this.recipeDraft.meal_type = mealType;
+    this.applySuggestedEmoji();
   }
 
   chooseRecipeEmoji(emoji: string): void {
+    this.emojiChoiceExplicit = true;
     this.recipeDraft.emoji = emoji;
+    this.closeEmojiPalette();
   }
 
   clearRecipeEmoji(): void {
+    this.emojiChoiceExplicit = true;
     this.recipeDraft.emoji = '';
+    this.closeEmojiPalette(false);
+  }
+
+  toggleEmojiPalette(): void {
+    this.isEmojiPaletteOpen = !this.isEmojiPaletteOpen;
+  }
+
+  closeEmojiPalette(restoreFocus = true): void {
+    if (!this.isEmojiPaletteOpen) {
+      return;
+    }
+    this.isEmojiPaletteOpen = false;
+    if (restoreFocus) {
+      setTimeout(() => this.emojiPaletteToggle?.nativeElement.focus());
+    }
+  }
+
+  toggleRecipeMenu(recipeId: number, event: Event): void {
+    const trigger = event.currentTarget;
+    if (!(trigger instanceof HTMLElement)) {
+      return;
+    }
+    if (this.openRecipeMenuId === recipeId) {
+      this.closeRecipeMenu();
+      return;
+    }
+    this.closeEmojiPalette(false);
+    this.openRecipeMenuId = recipeId;
+    this.recipeMenuTrigger = trigger;
+  }
+
+  closeRecipeMenu(restoreFocus = true): void {
+    if (this.openRecipeMenuId === null) {
+      return;
+    }
+    const trigger = this.recipeMenuTrigger;
+    this.openRecipeMenuId = null;
+    this.recipeMenuTrigger = null;
+    if (restoreFocus && trigger?.isConnected) {
+      setTimeout(() => trigger.focus());
+    }
+  }
+
+  plannedMealUsageCount(recipe: Recipe): number {
+    return Math.max(0, recipe.planned_meal_count ?? 0);
+  }
+
+  recipeUsageLabel(recipe: Recipe): string {
+    const usageCount = this.plannedMealUsageCount(recipe);
+    return `Used in ${usageCount} planned ${usageCount === 1 ? 'meal' : 'meals'}`;
   }
 
   mealTypeLabel(mealType: MealType): string {
@@ -499,7 +664,7 @@ export class AppComponent implements OnInit, OnDestroy {
               : entry,
           );
           this.defaultRecipeMealType = savedRecipe.meal_type;
-          this.startCreateRecipe();
+          this.closeRecipeEditor();
           this.recipeManagementNotice = isEditing
             ? `${savedRecipe.name} was updated.`
             : `${savedRecipe.name} was added to your recipes.`;
@@ -514,18 +679,29 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   requestRecipeDelete(recipeId: number): void {
-    this.deleteCandidateId =
-      this.deleteCandidateId === recipeId ? null : recipeId;
+    this.deleteReturnFocus = this.recipeMenuTrigger;
+    this.closeRecipeMenu(false);
+    this.closeEmojiPalette(false);
+    this.deleteCandidateId = recipeId;
     this.recipeManagementError = '';
     this.recipeManagementNotice = '';
+    setTimeout(() => this.deleteCancelButton?.nativeElement.focus());
   }
 
-  cancelRecipeDelete(): void {
+  cancelRecipeDelete(restoreFocus = true): void {
+    const trigger = this.deleteReturnFocus;
     this.deleteCandidateId = null;
+    this.deleteReturnFocus = null;
+    if (restoreFocus && trigger?.isConnected) {
+      setTimeout(() => trigger.focus());
+    }
   }
 
   confirmRecipeDelete(recipe: Recipe): void {
-    if (this.deletingRecipeId !== null) {
+    if (
+      this.deletingRecipeId !== null ||
+      this.plannedMealUsageCount(recipe) > 0
+    ) {
       return;
     }
 
@@ -553,17 +729,28 @@ export class AppComponent implements OnInit, OnDestroy {
           }
           const wasBeingEdited = this.editingRecipeId === recipe.id;
           if (wasBeingEdited) {
-            this.startCreateRecipe();
+            this.closeRecipeEditor(false);
           } else {
             this.deleteCandidateId = null;
+            this.deleteReturnFocus = null;
           }
           this.recipeManagementNotice = `${recipe.name} was deleted.`;
+          setTimeout(() => this.managerNewRecipeButton?.nativeElement.focus());
         },
         error: (error: HttpErrorResponse) => {
-          this.recipeManagementError = this.apiErrorMessage(
-            error,
-            'We could not delete that recipe. Please try again.',
-          );
+          const conflict = error.status === 409;
+          this.recipeManagementError = conflict
+            ? this.apiErrorMessage(
+                error,
+                'This recipe is used in a planned meal. Remove it from the plan before deleting the recipe.',
+              )
+            : this.apiErrorMessage(
+                error,
+                'We could not delete that recipe. Please try again.',
+              );
+          if (conflict) {
+            this.refreshRecipesForManager();
+          }
         },
       });
   }
@@ -1117,6 +1304,76 @@ export class AppComponent implements OnInit, OnDestroy {
     };
   }
 
+  private resetRecipeEditorState(): void {
+    this.closeEmojiPalette(false);
+    this.closeRecipeMenu(false);
+    this.isRecipeEditorOpen = false;
+    this.recipeFormMode = 'create';
+    this.editingRecipeId = null;
+    this.emojiChoiceExplicit = false;
+    this.deleteCandidateId = null;
+    this.deleteReturnFocus = null;
+    this.setRecipeDraft(this.emptyRecipeDraft());
+  }
+
+  private focusRecipeName(): void {
+    setTimeout(() => this.recipeNameInput?.nativeElement.focus());
+  }
+
+  private applySuggestedEmoji(): void {
+    if (this.emojiChoiceExplicit) {
+      return;
+    }
+    this.recipeDraft.emoji = this.suggestedRecipeEmoji(
+      this.recipeDraft.name,
+      this.recipeDraft.meal_type,
+    );
+  }
+
+  private suggestedRecipeEmoji(name: string, mealType: MealType): string {
+    const normalizedName = name.trim().toLocaleLowerCase();
+    if (!normalizedName) {
+      return '';
+    }
+
+    const suggestions: ReadonlyArray<{
+      terms: readonly string[];
+      emoji: string;
+    }> = [
+      { terms: ['pancake', 'crepe', 'waffle'], emoji: '🥞' },
+      { terms: ['egg', 'omelet', 'omelette'], emoji: '🍳' },
+      { terms: ['yogurt', 'oat', 'porridge', 'cereal'], emoji: '🥣' },
+      { terms: ['croissant', 'toast', 'bread', 'bagel'], emoji: '🥐' },
+      { terms: ['salad', 'greens'], emoji: '🥗' },
+      { terms: ['sandwich', 'wrap'], emoji: '🥪' },
+      { terms: ['noodle', 'ramen'], emoji: '🍜' },
+      { terms: ['pasta', 'spaghetti', 'lasagna'], emoji: '🍝' },
+      { terms: ['soup', 'stew'], emoji: '🍲' },
+      { terms: ['curry'], emoji: '🍛' },
+      { terms: ['taco', 'burrito'], emoji: '🌮' },
+      { terms: ['pizza'], emoji: '🍕' },
+      { terms: ['salmon', 'sushi', 'fish'], emoji: '🍣' },
+      { terms: ['smoothie', 'shake', 'juice'], emoji: '🥤' },
+      { terms: ['apple', 'fruit'], emoji: '🍎' },
+      { terms: ['cookie', 'biscuit', 'dessert'], emoji: '🍪' },
+      { terms: ['nut', 'almond', 'peanut'], emoji: '🥜' },
+    ];
+    const match = suggestions.find(({ terms }) =>
+      terms.some((term) => normalizedName.includes(term)),
+    );
+    if (match) {
+      return match.emoji;
+    }
+
+    const mealTypeDefaults: Record<MealType, string> = {
+      breakfast: '🍳',
+      lunch: '🥗',
+      dinner: '🍲',
+      snack: '🍎',
+    };
+    return mealTypeDefaults[mealType];
+  }
+
   private restoreRecipeSidebarPreference(): void {
     if (typeof window === 'undefined') {
       return;
@@ -1197,6 +1454,21 @@ export class AppComponent implements OnInit, OnDestroy {
           this.errorMessage = refreshErrorMessage;
         },
       });
+  }
+
+  private refreshRecipesForManager(): void {
+    this.api.getRecipes().subscribe({
+      next: (recipes) => {
+        this.recipes = this.sortedRecipes(recipes);
+        this.syncRecipeReferences();
+      },
+      error: () => {
+        if (!this.recipeManagementError) {
+          this.recipeManagementError =
+            'We could not refresh recipe usage. Close the manager and try again before deleting.';
+        }
+      },
+    });
   }
 
   private syncRecipeReferences(): void {

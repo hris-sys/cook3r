@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -47,7 +47,49 @@ def _locked_recipes(session: Session, *recipe_ids: int) -> dict[int, Recipe]:
     return {recipe.id: recipe for recipe in recipes}
 
 
-def _meal_plan_entry_read(session: Session, entry_id: int) -> MealPlanEntry:
+def _planned_meal_counts(
+    session: Session,
+    recipe_ids: list[int] | set[int],
+) -> dict[int, int]:
+    """Return global planned-meal usage counts for the requested recipes."""
+    unique_ids = sorted(set(recipe_ids))
+    if not unique_ids:
+        return {}
+    rows = session.execute(
+        select(MealPlanEntry.recipe_id, func.count(MealPlanEntry.id))
+        .where(MealPlanEntry.recipe_id.in_(unique_ids))
+        .group_by(MealPlanEntry.recipe_id)
+    )
+    counts = {recipe_id: int(count) for recipe_id, count in rows}
+    return {recipe_id: counts.get(recipe_id, 0) for recipe_id in unique_ids}
+
+
+def _recipe_read(recipe: Recipe, planned_meal_count: int) -> RecipeRead:
+    return RecipeRead(
+        id=recipe.id,
+        name=recipe.name,
+        description=recipe.description,
+        meal_type=recipe.meal_type,
+        total_servings=recipe.total_servings,
+        emoji=recipe.emoji,
+        planned_meal_count=planned_meal_count,
+    )
+
+
+def _meal_plan_entry_schema(
+    entry: MealPlanEntry,
+    planned_meal_count: int,
+) -> MealPlanEntryRead:
+    return MealPlanEntryRead(
+        id=entry.id,
+        date=entry.date,
+        slot=entry.slot,
+        recipe_id=entry.recipe_id,
+        recipe=_recipe_read(entry.recipe, planned_meal_count),
+    )
+
+
+def _meal_plan_entry_read(session: Session, entry_id: int) -> MealPlanEntryRead:
     entry = session.scalar(
         select(MealPlanEntry)
         .options(joinedload(MealPlanEntry.recipe))
@@ -58,7 +100,10 @@ def _meal_plan_entry_read(session: Session, entry_id: int) -> MealPlanEntry:
             status_code=status.HTTP_409_CONFLICT,
             detail="This meal-plan slot was updated concurrently.",
         )
-    return entry
+    planned_meal_count = _planned_meal_counts(session, [entry.recipe_id])[
+        entry.recipe_id
+    ]
+    return _meal_plan_entry_schema(entry, planned_meal_count)
 
 
 def _restore_serving(recipe: Recipe) -> None:
@@ -77,11 +122,18 @@ def _out_of_servings() -> HTTPException:
 def list_recipes(
     meal_type: MealType | None = None,
     session: Session = Depends(get_session),
-) -> list[Recipe]:
+) -> list[RecipeRead]:
     query = select(Recipe).order_by(Recipe.name)
     if meal_type is not None:
         query = query.where(Recipe.meal_type == meal_type.value)
-    return list(session.scalars(query))
+    recipes = list(session.scalars(query))
+    planned_meal_counts = _planned_meal_counts(
+        session,
+        [recipe.id for recipe in recipes],
+    )
+    return [
+        _recipe_read(recipe, planned_meal_counts[recipe.id]) for recipe in recipes
+    ]
 
 
 @api_router.post(
@@ -92,7 +144,7 @@ def list_recipes(
 def create_recipe(
     payload: RecipeCreate,
     session: Session = Depends(get_session),
-) -> Recipe:
+) -> RecipeRead:
     recipe = Recipe(
         name=payload.name,
         description=payload.description,
@@ -110,7 +162,8 @@ def create_recipe(
             detail="A recipe with this name already exists.",
         ) from exc
     session.refresh(recipe)
-    return recipe
+    planned_meal_count = _planned_meal_counts(session, [recipe.id])[recipe.id]
+    return _recipe_read(recipe, planned_meal_count)
 
 
 @api_router.put("/recipes/{recipe_id}", response_model=RecipeRead)
@@ -118,7 +171,7 @@ def update_recipe(
     payload: RecipeUpdate,
     recipe_id: int,
     session: Session = Depends(get_session),
-) -> Recipe:
+) -> RecipeRead:
     recipe = session.scalar(
         select(Recipe).where(Recipe.id == recipe_id).with_for_update()
     )
@@ -141,19 +194,43 @@ def update_recipe(
             detail="A recipe with this name already exists.",
         ) from exc
     session.refresh(recipe)
-    return recipe
+    planned_meal_count = _planned_meal_counts(session, [recipe.id])[recipe.id]
+    return _recipe_read(recipe, planned_meal_count)
 
 
-@api_router.delete("/recipes/{recipe_id}", status_code=status.HTTP_204_NO_CONTENT)
+@api_router.delete(
+    "/recipes/{recipe_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        status.HTTP_409_CONFLICT: {
+            "description": "The recipe is still used by planned meals.",
+        },
+    },
+)
 def delete_recipe(
     recipe_id: int,
     session: Session = Depends(get_session),
 ) -> Response:
-    recipe = session.get(Recipe, recipe_id)
+    recipe = session.scalar(
+        select(Recipe).where(Recipe.id == recipe_id).with_for_update()
+    )
     if recipe is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Recipe not found.",
+        )
+    planned_meal_count = _planned_meal_counts(session, [recipe.id])[recipe.id]
+    if planned_meal_count > 0:
+        session.rollback()
+        meal_label = (
+            "planned meal" if planned_meal_count == 1 else "planned meals"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"This recipe is used in {planned_meal_count} {meal_label}. "
+                "Remove those meals before deleting the recipe."
+            ),
         )
     session.delete(recipe)
     session.commit()
@@ -174,10 +251,17 @@ def get_meal_plan(
         )
     )
     entries.sort(key=lambda entry: (entry.date, SLOT_ORDER[entry.slot]))
+    planned_meal_counts = _planned_meal_counts(
+        session,
+        {entry.recipe_id for entry in entries},
+    )
     return WeekMealPlanRead(
         week_start=week_start,
         week_end=week_end,
-        entries=[MealPlanEntryRead.model_validate(entry) for entry in entries],
+        entries=[
+            _meal_plan_entry_schema(entry, planned_meal_counts[entry.recipe_id])
+            for entry in entries
+        ],
     )
 
 
@@ -191,7 +275,7 @@ def put_meal_plan_slot(
     date: DateValue = Path(),
     slot: MealSlot = Path(),
     session: Session = Depends(get_session),
-) -> MealPlanEntry | Response:
+) -> MealPlanEntryRead | Response:
     entry = session.scalar(
         select(MealPlanEntry)
         .where(
@@ -321,12 +405,8 @@ def move_meal_plan_entry(
         else None
     )
     return MealPlanMoveRead(
-        target=MealPlanEntryRead.model_validate(target_after),
-        origin=(
-            MealPlanEntryRead.model_validate(origin_after)
-            if origin_after is not None
-            else None
-        ),
+        target=target_after,
+        origin=origin_after,
     )
 
 

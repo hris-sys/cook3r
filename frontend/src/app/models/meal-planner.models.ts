@@ -13,6 +13,7 @@ export interface Recipe {
   meal_type: MealType;
   total_servings: number;
   emoji: string | null;
+  planned_meal_count: number;
 }
 
 export interface RecipePayload {
