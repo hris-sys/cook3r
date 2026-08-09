@@ -1,0 +1,124 @@
+:host {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  justify-content: center;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 4px 6px;
+}
+
+.nutrition-headline {
+  color: var(--muted);
+  font-size: 8px;
+  line-height: 1.15;
+  margin: 0;
+  text-align: center;
+  white-space: nowrap;
+
+  strong {
+    color: var(--ink);
+    font-size: 11px;
+    font-weight: 800;
+  }
+}
+
+.nutrition-fiber {
+  font-size: 8px;
+}
+
+// Chart and legend sit side by side so the whole cell stays inside one
+// short grid row.
+.nutrition-body {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  min-height: 0;
+  width: 100%;
+}
+
+.nutrition-chart {
+  display: block;
+  flex: 0 0 auto;
+  height: clamp(34px, 100%, 48px);
+  overflow: visible;
+  width: clamp(34px, 60%, 48px);
+
+  &.is-empty circle {
+    fill: none;
+    stroke: var(--line);
+  }
+}
+
+.nutrition-slice {
+  cursor: pointer;
+  // A 2px surface-colored gap keeps adjacent fills from touching.
+  stroke: var(--panel);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 130ms ease, filter 130ms ease;
+
+  &:focus {
+    outline: none;
+  }
+
+  // The classic exploded-pie offset: push the slice out along its own
+  // mid-angle so the hovered wedge separates from the ring.
+  &.is-hovered,
+  &:focus-visible {
+    filter: drop-shadow(0 2px 4px rgba(30, 40, 32, 0.28));
+    transform: translate(calc(var(--offset-x) * 4%), calc(var(--offset-y) * 4%))
+      scale(1.06);
+  }
+
+  &:focus-visible {
+    stroke: var(--ink);
+    stroke-width: 2.5;
+  }
+}
+
+.nutrition-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  li {
+    align-items: center;
+    color: var(--muted);
+    display: inline-flex;
+    font-size: 8px;
+    font-weight: 800;
+    gap: 3px;
+
+    &.is-hovered {
+      color: var(--ink);
+    }
+  }
+
+  i {
+    border-radius: 2px;
+    display: inline-block;
+    height: 6px;
+    width: 6px;
+  }
+}
+
+.nutrition-empty {
+  color: #a3a49d;
+  font-size: 8px;
+  line-height: 1.25;
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nutrition-slice {
+    transition: none;
+  }
+}

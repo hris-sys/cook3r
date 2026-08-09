@@ -1,0 +1,354 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  height: min(600px, 80vh);
+  width: min(840px, 92vw);
+}
+
+.manager-header {
+  align-items: flex-start;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: space-between;
+  padding: 4px 4px 18px;
+
+  h2[mat-dialog-title] {
+    font-family: var(--display-font);
+    font-size: 26px;
+    letter-spacing: -0.6px;
+    margin: 4px 0 5px;
+  }
+
+  p:last-child {
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.45;
+    margin: 0;
+  }
+}
+
+.manager-close-button {
+  color: #74766f;
+  flex: 0 0 auto;
+  font-size: 20px;
+  margin-left: 16px;
+
+  &:hover {
+    color: var(--ink);
+  }
+}
+
+.manager-body {
+  padding: 18px 4px 4px;
+}
+
+.manager-message {
+  align-items: center;
+  border: 1px solid;
+  border-radius: 10px;
+  display: flex;
+  font-size: 10px;
+  gap: 8px;
+  line-height: 1.4;
+  margin: 0 0 14px;
+  padding: 9px 10px;
+
+  > span {
+    align-items: center;
+    border-radius: 50%;
+    display: inline-flex;
+    flex: 0 0 auto;
+    font-size: 8px;
+    font-weight: 900;
+    height: 17px;
+    justify-content: center;
+    width: 17px;
+  }
+
+  &.is-error {
+    background: #fff1eb;
+    border-color: #efc8b7;
+    color: #864d37;
+
+    > span {
+      background: var(--terracotta);
+      color: #fff;
+    }
+  }
+
+  &.is-success {
+    background: #edf5e9;
+    border-color: #c4d4bf;
+    color: var(--green);
+
+    > span {
+      background: var(--green);
+      color: #fff;
+    }
+  }
+}
+
+.collection-heading {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin: 0 3px 14px;
+
+  h3 {
+    font-family: var(--display-font);
+    font-size: 18px;
+    letter-spacing: -0.35px;
+    margin: 2px 0 0;
+  }
+}
+
+.collection-heading-actions {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+
+  > span {
+    align-items: center;
+    background: #e9eee6;
+    border-radius: 999px;
+    color: var(--green);
+    display: inline-flex;
+    font-size: 10px;
+    font-weight: 850;
+    height: 25px;
+    justify-content: center;
+    min-width: 25px;
+    padding: 0 8px;
+  }
+}
+
+.new-recipe-button {
+  align-items: center;
+  background: var(--green);
+  border: 1px solid var(--green);
+  border-radius: 10px;
+  box-shadow: 0 5px 13px rgba(49, 87, 67, 0.14);
+  color: #fff;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 9px;
+  font-weight: 850;
+  gap: 6px;
+  height: 35px;
+  padding: 0 12px;
+
+  span {
+    font-size: 15px;
+    line-height: 1;
+  }
+
+  &:hover {
+    background: #254936;
+  }
+}
+
+.managed-recipe-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.managed-recipe {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  overflow: visible;
+  position: relative;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+
+  &.is-confirming-delete {
+    border-color: #e2aa91;
+  }
+
+  &.is-run-out:not(.is-confirming-delete) {
+    background: #f3f2ee;
+
+    .managed-recipe-emoji,
+    .managed-recipe-summary > div:nth-child(2) {
+      filter: grayscale(0.7);
+      opacity: 0.62;
+    }
+  }
+}
+
+.managed-recipe-summary {
+  align-items: center;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  padding: 9px 10px;
+
+  > div:nth-child(2) {
+    min-width: 0;
+  }
+
+  strong,
+  small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  strong {
+    font-size: 11px;
+  }
+
+  small {
+    color: var(--muted);
+    font-size: 9px;
+    margin-top: 4px;
+  }
+}
+
+.recipe-usage {
+  color: #7a827a !important;
+  font-size: 8px !important;
+  margin-top: 2px !important;
+}
+
+.managed-recipe-emoji {
+  align-items: center;
+  background: #f2efe6;
+  border-radius: 9px;
+  display: inline-flex;
+  font-size: 17px;
+  height: 38px;
+  justify-content: center;
+  width: 38px;
+}
+
+.managed-recipe-menu {
+  position: relative;
+}
+
+.recipe-overflow-button {
+  --mdc-icon-button-state-layer-size: 28px;
+  color: #747a73;
+  // A bare text glyph, so it needs its own size rather than Material's 24px
+  // icon sizing.
+  font-size: 15px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+
+  &[aria-expanded='true'] {
+    opacity: 1;
+  }
+}
+
+
+.managed-recipe:hover .recipe-overflow-button,
+.managed-recipe:focus-within .recipe-overflow-button {
+  opacity: 1;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .recipe-overflow-button {
+    opacity: 1;
+  }
+}
+
+.danger-action {
+  color: #9a553c;
+}
+
+.delete-confirmation {
+  align-items: center;
+  background: #fff2ec;
+  border-top: 1px solid #efd0c2;
+  border-radius: 0 0 12px 12px;
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  padding: 10px 11px;
+
+  > div:first-child {
+    min-width: 0;
+
+    > strong {
+      color: #673c2e;
+      display: block;
+      font-size: 10px;
+      margin-bottom: 3px;
+    }
+  }
+
+  p {
+    color: #80503d;
+    font-size: 9px;
+    line-height: 1.45;
+    margin: 0;
+  }
+}
+
+.delete-confirmation-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 5px;
+  justify-content: flex-end;
+
+  button {
+    background: #fff;
+    border: 1px solid #e1c1b3;
+    border-radius: 7px;
+    color: #76594e;
+    cursor: pointer;
+    font-size: 8px;
+    font-weight: 800;
+    min-height: 30px;
+    padding: 0 9px;
+  }
+}
+
+.confirm-delete-button {
+  background: #a9583a;
+  border-color: #a9583a;
+  color: #fff;
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+}
+
+.empty-managed-recipes {
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px dashed #d6d4ca;
+  border-radius: 13px;
+  color: var(--muted);
+  padding: 28px 16px;
+  text-align: center;
+
+  span,
+  strong {
+    display: block;
+  }
+
+  span {
+    font-size: 25px;
+  }
+
+  strong {
+    color: var(--ink);
+    font-size: 11px;
+    margin-top: 7px;
+  }
+
+  p {
+    font-size: 9px;
+    margin: 4px 0 0;
+  }
+}
+
+@media (max-width: 560px) {
+  :host {
+    height: 100vh;
+    width: 100vw;
+  }
+}

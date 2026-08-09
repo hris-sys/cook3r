@@ -6,6 +6,19 @@ export const MEAL_SLOTS = MEAL_TYPES;
 
 export type MealSlot = MealType;
 
+export interface RecipeCategory {
+  type: MealType;
+  label: string;
+  icon: string;
+}
+
+export const RECIPE_CATEGORIES: ReadonlyArray<RecipeCategory> = [
+  { type: 'breakfast', label: 'Breakfast', icon: '🍳' },
+  { type: 'lunch', label: 'Lunch', icon: '🥗' },
+  { type: 'dinner', label: 'Dinner', icon: '🍲' },
+  { type: 'snack', label: 'Snacks', icon: '🍎' },
+];
+
 export interface Recipe {
   id: number;
   name: string;
@@ -14,6 +27,14 @@ export interface Recipe {
   total_servings: number;
   emoji: string | null;
   planned_meal_count: number;
+  carbs_grams: number;
+  protein_grams: number;
+  fat_grams: number;
+  fiber_grams: number;
+  carbs_per_serving: number;
+  protein_per_serving: number;
+  fat_per_serving: number;
+  fiber_per_serving: number;
 }
 
 export interface RecipePayload {
@@ -21,6 +42,10 @@ export interface RecipePayload {
   total_servings: number;
   meal_type: MealType;
   emoji: string | null;
+  carbs_grams: number;
+  protein_grams: number;
+  fat_grams: number;
+  fiber_grams: number;
 }
 
 export interface MealPlanEntry {

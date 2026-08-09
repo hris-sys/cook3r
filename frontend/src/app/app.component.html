@@ -11,11 +11,6 @@
         <small>Weekly meal planner</small>
       </span>
     </a>
-
-    <div class="topbar-note">
-      <span class="live-dot"></span>
-      Your week, at a glance
-    </div>
   </header>
 
   <main
@@ -34,9 +29,9 @@
           <h1>Recipes</h1>
         </div>
         <button
-          #manageRecipesButton
           class="manage-recipes-button"
           type="button"
+          mat-flat-button
           (click)="openRecipeManager()"
         >
           <span aria-hidden="true">+</span>
@@ -46,75 +41,66 @@
 
       <p class="panel-intro">Drag a recipe, or tap its <strong>+</strong> button and choose a slot. Each planned meal uses one serving.</p>
 
-      <div class="recipe-categories" role="tablist" aria-label="Recipe categories">
-        <button
-          class="recipe-category"
-          type="button"
-          role="tab"
-          [class.is-active]="activeRecipeFilter === 'all'"
-          [attr.aria-selected]="activeRecipeFilter === 'all'"
+      <mat-form-field
+        class="recipe-category-select"
+        appearance="outline"
+        subscriptSizing="dynamic"
+      >
+        <mat-label>Filter by meal time</mat-label>
+        <mat-select
           aria-controls="recipe-library"
-          (click)="selectRecipeCategory('all')"
+          [ngModel]="activeRecipeFilter"
+          (ngModelChange)="selectRecipeCategory($event)"
         >
-          <span class="category-icon" aria-hidden="true">▦</span>
-          <strong>All</strong>
-          <span class="category-count">{{ recipes.length }}</span>
-        </button>
-        @for (category of recipeCategories; track category.type) {
+          <mat-option value="all">▦ All recipes ({{ recipes.length }})</mat-option>
+          @for (category of recipeCategories; track category.type) {
+            <mat-option [value]="category.type">
+              {{ category.icon }} {{ category.label }} ({{ recipeCount(category.type) }})
+            </mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field
+        class="recipe-search"
+        appearance="outline"
+        subscriptSizing="dynamic"
+      >
+        <mat-label>Search recipes</mat-label>
+        <input
+          #recipeSearchInput
+          matInput
+          type="search"
+          [(ngModel)]="recipeSearch"
+          autocomplete="off"
+          placeholder="Search by name"
+          aria-describedby="recipe-search-status"
+        />
+        @if (hasRecipeSearch) {
           <button
-            class="recipe-category"
+            matSuffix
+            mat-icon-button
+            class="recipe-search-clear"
             type="button"
-            role="tab"
-            [class.is-active]="activeRecipeFilter === category.type"
-            [attr.aria-selected]="activeRecipeFilter === category.type"
-            aria-controls="recipe-library"
-            (click)="selectRecipeCategory(category.type)"
+            (click)="clearRecipeSearch()"
+            aria-label="Clear recipe search"
           >
-            <span class="category-icon" aria-hidden="true">{{ category.icon }}</span>
-            <strong>{{ category.label }}</strong>
-            <span class="category-count">{{ recipeCount(category.type) }}</span>
+            ×
           </button>
         }
-      </div>
-
-      <div class="recipe-search">
-        <label for="recipe-search">Search recipes</label>
-        <div class="recipe-search-field">
-          <span aria-hidden="true">⌕</span>
-          <input
-            #recipeSearchInput
-            id="recipe-search"
-            type="search"
-            [(ngModel)]="recipeSearch"
-            autocomplete="off"
-            placeholder="Search by name"
-            aria-describedby="recipe-search-status"
-          />
-          @if (hasRecipeSearch) {
-            <button
-              class="recipe-search-clear"
-              type="button"
-              (click)="clearRecipeSearch()"
-              aria-label="Clear recipe search"
-            >
-              ×
-            </button>
-          }
-        </div>
-        <span
-          id="recipe-search-status"
-          class="visually-hidden"
-          role="status"
-          aria-live="polite"
-        >
-          {{ visibleRecipes.length }} {{ visibleRecipes.length === 1 ? 'recipe' : 'recipes' }} shown
-        </span>
-      </div>
+      </mat-form-field>
+      <span
+        id="recipe-search-status"
+        class="visually-hidden"
+        role="status"
+        aria-live="polite"
+      >
+        {{ visibleRecipes.length }} {{ visibleRecipes.length === 1 ? 'recipe' : 'recipes' }} shown
+      </span>
 
       <div
         id="recipe-library"
         class="recipe-list"
-        role="tabpanel"
         cdkScrollable
         cdkDropList
         [cdkDropListData]="visibleRecipes"
@@ -164,6 +150,7 @@
               <button
                 class="recipe-select-button"
                 type="button"
+                mat-icon-button
                 (pointerdown)="$event.stopPropagation()"
                 (mousedown)="$event.stopPropagation()"
                 (touchstart)="$event.stopPropagation()"
@@ -185,7 +172,7 @@
                 <span aria-hidden="true">⌕</span>
                 <strong>No recipes match “{{ recipeSearch.trim() }}”</strong>
                 <p>Try another name or clear the search.</p>
-                <button type="button" (click)="clearRecipeSearch()">Clear search</button>
+                <button mat-stroked-button type="button" (click)="clearRecipeSearch()">Clear search</button>
               </div>
             } @else {
               <div class="empty-recipes">
@@ -230,32 +217,24 @@
             <button
               class="week-label-button"
               type="button"
-              [attr.aria-expanded]="isWeekDatePickerOpen"
-              aria-controls="week-date-picker"
+              mat-button
               [disabled]="mealPlanMutationPending"
-              (click)="toggleWeekDatePicker($event)"
+              aria-label="Jump to a specific week"
+              (click)="weekPicker.open()"
             >
               <h2>{{ weekLabel }}</h2>
               <span aria-hidden="true">▾</span>
             </button>
-            @if (isWeekDatePickerOpen) {
-              <div
-                id="week-date-picker"
-                class="week-date-picker"
-                role="group"
-                aria-label="Jump to a specific week"
-              >
-                <label>
-                  <span>Jump to date</span>
-                  <input
-                    #weekDatePickerInput
-                    type="date"
-                    [value]="days[0]?.dateKey"
-                    (change)="onWeekDatePicked($event)"
-                  />
-                </label>
-              </div>
-            }
+            <mat-form-field class="week-date-field">
+              <input
+                matInput
+                [matDatepicker]="weekPicker"
+                [value]="weekStart"
+                (dateChange)="onWeekDatePicked($event)"
+                aria-label="Week start date"
+              />
+              <mat-datepicker #weekPicker></mat-datepicker>
+            </mat-form-field>
           </div>
 
           <div
@@ -263,16 +242,12 @@
             role="group"
             aria-label="This week's coverage"
           >
-            <div
+            <mat-progress-bar
               class="week-coverage-bar"
-              role="progressbar"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              [attr.aria-valuenow]="weekCoveragePercent"
+              mode="determinate"
+              [value]="weekCoveragePercent"
               [attr.aria-label]="plannedMealCount + ' of ' + totalSlotCount + ' slots filled'"
-            >
-              <span [style.width.%]="weekCoveragePercent"></span>
-            </div>
+            ></mat-progress-bar>
             <strong>{{ plannedMealCount }} of {{ totalSlotCount }} slots filled</strong>
             <small>{{ distinctRecipeCountThisWeek }} {{ distinctRecipeCountThisWeek === 1 ? 'recipe' : 'recipes' }} in rotation</small>
           </div>
@@ -282,6 +257,7 @@
           <button
             class="sidebar-toggle-button"
             type="button"
+            mat-stroked-button
             [class.is-collapsed]="isRecipeSidebarCollapsed"
             [attr.aria-expanded]="!isRecipeSidebarCollapsed"
             aria-controls="recipe-sidebar"
@@ -291,52 +267,50 @@
             {{ isRecipeSidebarCollapsed ? 'Show recipes' : 'Hide recipes' }}
           </button>
 
-          <div class="view-toggle" role="group" aria-label="Calendar view">
-            <button
-              type="button"
-              [class.is-active]="calendarView === 'grid'"
-              [attr.aria-pressed]="calendarView === 'grid'"
-              (click)="setCalendarView('grid')"
-            >
+          <mat-button-toggle-group
+            class="view-toggle"
+            aria-label="Calendar view"
+            hideSingleSelectionIndicator
+            [value]="calendarView"
+            (change)="setCalendarView($event.value)"
+          >
+            <mat-button-toggle value="grid">
               <span aria-hidden="true">▦</span> Grid
-            </button>
-            <button
-              type="button"
-              [class.is-active]="calendarView === 'list'"
-              [attr.aria-pressed]="calendarView === 'list'"
-              (click)="setCalendarView('list')"
-            >
+            </mat-button-toggle>
+            <mat-button-toggle value="list">
               <span aria-hidden="true">☷</span> List
-            </button>
-          </div>
+            </mat-button-toggle>
+          </mat-button-toggle-group>
 
           <div class="week-bulk-actions" aria-label="Week actions">
             <button
               class="week-bulk-action-button"
               type="button"
+              mat-stroked-button
               [disabled]="mealPlanMutationPending"
-              (click)="requestCopyLastWeek($event)"
+              (click)="requestCopyLastWeek()"
             >
               <span aria-hidden="true">⧉</span> Copy last week
             </button>
             <button
               class="week-bulk-action-button"
               type="button"
+              mat-stroked-button
               [disabled]="mealPlanMutationPending || plannedMealCount === 0"
-              (click)="requestClearWeek($event)"
+              (click)="requestClearWeek()"
             >
               <span aria-hidden="true">⌫</span> Clear week
             </button>
           </div>
 
           <div class="week-actions" aria-label="Week navigation">
-            <button class="icon-button" type="button" (click)="previousWeek()" [disabled]="mealPlanMutationPending" aria-label="Previous week">
+            <button class="icon-button" type="button" mat-icon-button (click)="previousWeek()" [disabled]="mealPlanMutationPending" aria-label="Previous week">
               ←
             </button>
-            <button class="today-button" type="button" (click)="goToToday()" [disabled]="isCurrentWeek || mealPlanMutationPending">
+            <button class="today-button" type="button" mat-button (click)="goToToday()" [disabled]="isCurrentWeek || mealPlanMutationPending">
               This week
             </button>
-            <button class="icon-button" type="button" (click)="nextWeek()" [disabled]="mealPlanMutationPending" aria-label="Next week">
+            <button class="icon-button" type="button" mat-icon-button (click)="nextWeek()" [disabled]="mealPlanMutationPending" aria-label="Next week">
               →
             </button>
           </div>
@@ -359,16 +333,40 @@
         cdkScrollable
       >
         <div class="week-table" role="grid" aria-label="Meals for the selected week">
-          <div class="calendar-corner" role="columnheader">Meal</div>
+          <div class="calendar-corner" role="columnheader">Day</div>
+
+          @for (slot of mealSlots; track slot; let slotIndex = $index) {
+            <div
+              class="meal-slot-heading"
+              [attr.data-meal-type]="slot"
+              [class.drag-affinity]="isDragAffinity(slot)"
+              [class.drag-deemphasized]="isDragDeemphasized(slot)"
+              [style.grid-column]="slotIndex + 2"
+              [style.--slot-index]="slotIndex"
+              role="columnheader"
+            >
+              <span>{{ slotMeta[slot].icon }}</span>
+              <strong>{{ slotMeta[slot].label }}</strong>
+            </div>
+          }
+
+          <div
+            class="nutrition-heading"
+            [style.grid-column]="mealSlots.length + 2"
+            role="columnheader"
+          >
+            Nutrition
+          </div>
 
           @for (day of days; track day.dateKey; let dayIndex = $index) {
             <header
               class="day-heading"
               [class.is-today]="day.isToday"
-              [style.grid-column]="dayIndex + 2"
+              [style.grid-column]="1"
+              [style.grid-row]="dayIndex + 2"
               [style.--day-index]="dayIndex"
               [attr.aria-label]="day.weekday + ', ' + day.month + ' ' + day.dayNumber + (day.isToday ? ', today' : '')"
-              role="columnheader"
+              role="rowheader"
             >
               <span>{{ day.weekday }}</span>
               <strong>{{ day.dayNumber }}</strong>
@@ -376,23 +374,8 @@
                 <em>Today</em>
               }
             </header>
-          }
 
-          @for (slot of mealSlots; track slot; let slotIndex = $index) {
-            <div
-              class="meal-row-heading"
-              [attr.data-meal-type]="slot"
-              [class.drag-affinity]="isDragAffinity(slot)"
-              [class.drag-deemphasized]="isDragDeemphasized(slot)"
-              [style.grid-row]="slotIndex + 2"
-              [style.--slot-index]="slotIndex"
-              role="rowheader"
-            >
-              <span>{{ slotMeta[slot].icon }}</span>
-              <strong>{{ slotMeta[slot].label }}</strong>
-            </div>
-
-            @for (day of days; track day.dateKey; let dayIndex = $index) {
+            @for (slot of mealSlots; track slot; let slotIndex = $index) {
               @let entry = entryFor(day.dateKey, slot);
               <div
                 class="meal-slot"
@@ -404,8 +387,8 @@
                 [class.drop-active]="isActiveDrop(day.dateKey, slot)"
                 [class.drag-affinity]="isDragAffinity(slot)"
                 [class.drag-deemphasized]="isDragDeemphasized(slot)"
-                [style.grid-column]="dayIndex + 2"
-                [style.grid-row]="slotIndex + 2"
+                [style.grid-column]="slotIndex + 2"
+                [style.grid-row]="dayIndex + 2"
                 [style.--day-index]="dayIndex"
                 [style.--slot-index]="slotIndex"
                 cdkDropList
@@ -427,7 +410,8 @@
                 @if (entry) {
                   <article
                     class="planned-meal"
-                    [attr.title]="entry.recipe.name + ' · ' + servingsLeftLabel(entry.recipe)"
+                    [matTooltip]="entry.recipe.name + ' · ' + servingsLeftLabel(entry.recipe)"
+                    matTooltipPosition="above"
                     cdkDrag
                     [cdkDragDisabled]="mealPlanMutationPending"
                     [cdkDragStartDelay]="{ touch: 180, mouse: 0 }"
@@ -446,37 +430,28 @@
                     (cdkDragEnded)="endDrag()"
                   >
                     <div class="meal-title-row">
+                      <span class="meal-drag-handle" aria-hidden="true">⠿</span>
                       <span class="meal-emoji">{{ recipeEmoji(entry.recipe) }}</span>
                       <strong>{{ entry.recipe.name }}</strong>
-                      <span class="meal-drag-handle" aria-hidden="true">⠿</span>
                     </div>
-                    <div class="meal-actions">
-                      <button
-                        class="move-meal-button"
-                        type="button"
-                        (pointerdown)="$event.stopPropagation()"
-                        (mousedown)="$event.stopPropagation()"
-                        (touchstart)="$event.stopPropagation()"
-                        (click)="openMoveSlotPicker(entry, $event); $event.stopPropagation()"
-                        [disabled]="mealPlanMutationPending"
-                        [attr.aria-label]="'Move ' + entry.recipe.name + ' to another slot'"
-                      >
-                        ↗
-                      </button>
-                      <button
-                        class="remove-meal-button"
-                        type="button"
-                        (pointerdown)="$event.stopPropagation()"
-                        (mousedown)="$event.stopPropagation()"
-                        (touchstart)="$event.stopPropagation()"
-                        (click)="clearSlot(day.dateKey, slot, true); $event.stopPropagation()"
-                        [disabled]="mealPlanMutationPending"
-                        [attr.aria-label]="'Remove ' + entry.recipe.name"
-                      >
-                        ×
-                      </button>
-                    </div>
-                    <small class="meal-servings">{{ servingsLeftLabel(entry.recipe) }}</small>
+                    <button
+                      class="remove-meal-button"
+                      type="button"
+                      mat-icon-button
+                      (pointerdown)="$event.stopPropagation()"
+                      (mousedown)="$event.stopPropagation()"
+                      (touchstart)="$event.stopPropagation()"
+                      (click)="clearSlot(day.dateKey, slot, true); $event.stopPropagation()"
+                      [disabled]="mealPlanMutationPending"
+                      [attr.aria-label]="'Remove ' + entry.recipe.name"
+                    >
+                      ×
+                    </button>
+                    <small class="meal-macros">
+                      @for (macro of recipeMacros(entry.recipe); track macro.label) {
+                        <span>{{ macro.label }}: {{ formatGrams(macro.grams) }}</span>
+                      }
+                    </small>
                     <div class="drag-placeholder" *cdkDragPlaceholder></div>
                     <div class="recipe-preview" *cdkDragPreview>
                       <span>{{ recipeEmoji(entry.recipe) }}</span>
@@ -502,13 +477,21 @@
                 }
               </div>
             }
+
+            <div
+              class="day-nutrition-cell"
+              [class.is-today]="day.isToday"
+              [style.grid-column]="mealSlots.length + 2"
+              [style.grid-row]="dayIndex + 2"
+              [style.--day-index]="dayIndex"
+              role="gridcell"
+              [attr.aria-label]="'Nutrition for ' + day.weekday + ', ' + day.month + ' ' + day.dayNumber"
+            >
+              <app-day-nutrition-summary [entries]="entriesForDay(day.dateKey)" />
+            </div>
           }
         </div>
       </div>
-
-      <footer class="calendar-footer">
-        <span class="footer-hint"><i></i> Changes save automatically</span>
-      </footer>
     </section>
   </main>
 </div>
@@ -535,6 +518,7 @@
           <button
             class="slot-picker-close"
             type="button"
+            mat-icon-button
             (click)="closeSlotPicker()"
             aria-label="Close slot picker"
           >
@@ -547,36 +531,34 @@
         </p>
 
         <form class="slot-picker-form" (ngSubmit)="confirmSlotPicker()">
-          <label for="slot-picker-day">
-            <span>Day</span>
-            <select
-              id="slot-picker-day"
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Day</mat-label>
+            <mat-select
               name="slotPickerDay"
               [(ngModel)]="slotPickerTargetDate"
               cdkFocusInitial
             >
               @for (day of days; track day.dateKey) {
-                <option [ngValue]="day.dateKey">
+                <mat-option [value]="day.dateKey">
                   {{ day.weekday }}, {{ day.month }} {{ day.dayNumber }}{{ day.isToday ? ' — Today' : '' }}
-                </option>
+                </mat-option>
               }
-            </select>
-          </label>
+            </mat-select>
+          </mat-form-field>
 
-          <label for="slot-picker-meal-time">
-            <span>Meal time</span>
-            <select
-              id="slot-picker-meal-time"
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Meal time</mat-label>
+            <mat-select
               name="slotPickerMealTime"
               [(ngModel)]="slotPickerTargetSlot"
             >
               @for (slot of mealSlots; track slot) {
-                <option [ngValue]="slot">
+                <mat-option [value]="slot">
                   {{ slotMeta[slot].label }}
-                </option>
+                </mat-option>
               }
-            </select>
-          </label>
+            </mat-select>
+          </mat-form-field>
 
           @if (slotPickerTargetSlot !== recipe.meal_type) {
             <p class="slot-picker-note">
@@ -595,11 +577,11 @@
           }
 
           <div class="slot-picker-actions">
-            <button class="secondary-button" type="button" (click)="closeSlotPicker()">
+            <button mat-stroked-button type="button" (click)="closeSlotPicker()">
               Cancel
             </button>
             <button
-              class="primary-button"
+              mat-flat-button
               type="submit"
               [disabled]="mealPlanMutationPending || slotPickerIsSameOrigin"
             >
@@ -612,352 +594,6 @@
   }
 }
 
-@if (isRecipeManagerOpen) {
-  <div
-    class="recipe-manager-backdrop"
-    role="presentation"
-    (click)="closeRecipeManager()"
-  >
-    <aside
-      class="recipe-manager"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="recipe-manager-title"
-      cdkTrapFocus
-      [cdkTrapFocusAutoCapture]="true"
-      (click)="$event.stopPropagation()"
-    >
-      <header class="manager-header">
-        <div>
-          <p class="eyebrow">Your collection</p>
-          <h2 id="recipe-manager-title">Manage recipes</h2>
-          <p>Review, create, and update recipes in your collection.</p>
-        </div>
-        <button
-          class="manager-close-button"
-          type="button"
-          (click)="closeRecipeManager()"
-          aria-label="Close recipe manager"
-        >
-          ×
-        </button>
-      </header>
-
-      <div class="manager-body">
-        <section class="managed-recipes" aria-labelledby="managed-recipes-title">
-          <div class="collection-heading">
-            <div>
-              <p class="eyebrow">Recipe collection</p>
-              <h3 id="managed-recipes-title">All recipes</h3>
-            </div>
-            <div class="collection-heading-actions">
-              <span>{{ recipes.length }}</span>
-              <button
-                #managerNewRecipeButton
-                class="new-recipe-button"
-                type="button"
-                cdkFocusInitial
-                (click)="startCreateRecipe()"
-              >
-                <span aria-hidden="true">+</span>
-                New recipe
-              </button>
-            </div>
-          </div>
-
-          @if (recipeManagementError) {
-            <div class="manager-message is-error" role="alert">
-              <span>!</span>
-              {{ recipeManagementError }}
-            </div>
-          }
-          @if (recipeManagementNotice) {
-            <div class="manager-message is-success" role="status">
-              <span>✓</span>
-              {{ recipeManagementNotice }}
-            </div>
-          }
-
-          @if (isRecipeEditorOpen) {
-            <section class="recipe-editor" aria-labelledby="recipe-editor-title">
-              <div class="editor-heading">
-                <div>
-                  <span>{{ recipeFormMode === 'edit' ? 'Editing recipe' : 'New recipe' }}</span>
-                  <h3 id="recipe-editor-title">{{ recipeFormTitle }}</h3>
-                </div>
-                <button
-                  class="editor-close-button"
-                  type="button"
-                  (click)="closeRecipeEditor()"
-                  [disabled]="recipeSaving"
-                  aria-label="Close recipe form"
-                >
-                  ×
-                </button>
-              </div>
-
-              <form
-                class="recipe-form"
-                #recipeFormRef="ngForm"
-                (ngSubmit)="saveRecipe(recipeFormRef.valid)"
-              >
-                <label class="form-field">
-                  <span>Name</span>
-                  <input
-                    #recipeNameInput
-                    type="text"
-                    name="recipeName"
-                    [ngModel]="recipeDraft.name"
-                    (ngModelChange)="onRecipeNameChange($event)"
-                    #recipeName="ngModel"
-                    required
-                    maxlength="120"
-                    autocomplete="off"
-                    placeholder="e.g. Sunday pancakes"
-                  />
-                  @if (recipeName.invalid && (recipeName.touched || recipeFormRef.submitted)) {
-                    <small>Please give your recipe a name.</small>
-                  }
-                </label>
-
-                <label class="form-field">
-                  <span>Meal time</span>
-                  <select
-                    name="mealType"
-                    [ngModel]="recipeDraft.meal_type"
-                    (ngModelChange)="onRecipeMealTypeChange($event)"
-                    required
-                  >
-                    @for (category of recipeCategories; track category.type) {
-                      <option [ngValue]="category.type">{{ category.label }}</option>
-                    }
-                  </select>
-                </label>
-
-                <label class="form-field">
-                  <span>Servings</span>
-                  <input
-                    type="number"
-                    name="totalServings"
-                    [(ngModel)]="recipeDraft.total_servings"
-                    #totalServings="ngModel"
-                    required
-                    min="0"
-                    max="100"
-                    step="1"
-                    inputmode="numeric"
-                  />
-                  @if (totalServings.invalid && (totalServings.touched || recipeFormRef.submitted)) {
-                    <small>Choose between 0 and 100 servings.</small>
-                  }
-                </label>
-
-                <fieldset class="emoji-field">
-                  <legend>Emoji <small>Optional</small></legend>
-                  <div class="emoji-selection">
-                    <span class="emoji-preview" aria-hidden="true">{{ recipeDraft.emoji || '🍽️' }}</span>
-                    <div class="emoji-selection-copy">
-                      <strong>{{ recipeDraft.emoji ? 'Recipe emoji' : 'No emoji selected' }}</strong>
-                      <small>{{ recipeDraft.emoji ? 'Choose another below, or clear it.' : 'We suggest one as you type a name.' }}</small>
-                    </div>
-                    @if (recipeDraft.emoji) {
-                      <button
-                        class="emoji-clear-button"
-                        type="button"
-                        (click)="clearRecipeEmoji()"
-                        aria-label="Clear recipe emoji"
-                      >
-                        Clear
-                      </button>
-                    }
-                  </div>
-
-                  <div class="emoji-presets" role="group" aria-label="Suggested recipe emojis">
-                    @for (emoji of emojiPresets; track emoji) {
-                      <button
-                        type="button"
-                        [class.is-selected]="recipeDraft.emoji === emoji"
-                        [attr.aria-pressed]="recipeDraft.emoji === emoji"
-                        [attr.aria-label]="'Choose ' + emoji + ' emoji'"
-                        (click)="chooseRecipeEmoji(emoji)"
-                      >
-                        {{ emoji }}
-                      </button>
-                    }
-                  </div>
-
-                  <div class="emoji-picker">
-                    <button
-                      #emojiPaletteToggle
-                      class="emoji-palette-toggle"
-                      type="button"
-                      [attr.aria-expanded]="isEmojiPaletteOpen"
-                      aria-controls="recipe-emoji-palette"
-                      (click)="toggleEmojiPalette()"
-                    >
-                      {{ isEmojiPaletteOpen ? 'Fewer emojis' : 'More emojis' }}
-                      <span aria-hidden="true">{{ isEmojiPaletteOpen ? '▴' : '▾' }}</span>
-                    </button>
-                    @if (isEmojiPaletteOpen) {
-                      <div
-                        id="recipe-emoji-palette"
-                        class="emoji-palette-popover"
-                        role="group"
-                        aria-label="More recipe emojis"
-                      >
-                        @for (option of emojiPalette; track option.emoji) {
-                          <button
-                            type="button"
-                            [class.is-selected]="recipeDraft.emoji === option.emoji"
-                            [attr.aria-pressed]="recipeDraft.emoji === option.emoji"
-                            [attr.aria-label]="'Choose ' + option.label + ' emoji'"
-                            [title]="option.label"
-                            (click)="chooseRecipeEmoji(option.emoji)"
-                          >
-                            {{ option.emoji }}
-                          </button>
-                        }
-                      </div>
-                    }
-                  </div>
-                </fieldset>
-
-                <div class="form-actions">
-                  <button
-                    class="secondary-button"
-                    type="button"
-                    (click)="closeRecipeEditor()"
-                    [disabled]="recipeSaving"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    class="primary-button"
-                    type="submit"
-                    [disabled]="recipeSaving"
-                  >
-                    @if (recipeSaving) {
-                      <span class="button-spinner" aria-hidden="true"></span>
-                    }
-                    {{ recipeFormActionLabel }}
-                  </button>
-                </div>
-              </form>
-            </section>
-          }
-
-          <div class="managed-recipe-list">
-            @for (recipe of recipes; track recipe.id) {
-              <article
-                class="managed-recipe"
-                [class.is-editing]="editingRecipeId === recipe.id"
-                [class.is-confirming-delete]="deleteCandidateId === recipe.id"
-                [class.has-open-menu]="openRecipeMenuId === recipe.id"
-                [class.is-run-out]="!hasAvailableServings(recipe)"
-              >
-                <div class="managed-recipe-summary">
-                  <span class="managed-recipe-emoji" aria-hidden="true">{{ recipeEmoji(recipe) }}</span>
-                  <div>
-                    <strong>{{ recipe.name }}</strong>
-                    <small>
-                      {{ mealTypeLabel(recipe.meal_type) }} · {{ servingsLeftLabel(recipe) }}
-                    </small>
-                    <small class="recipe-usage">{{ recipeUsageLabel(recipe) }}</small>
-                  </div>
-                  <div class="managed-recipe-menu">
-                    <button
-                      class="recipe-overflow-button"
-                      type="button"
-                      [attr.aria-expanded]="openRecipeMenuId === recipe.id"
-                      [attr.aria-controls]="'recipe-actions-' + recipe.id"
-                      [attr.aria-label]="'Actions for ' + recipe.name"
-                      (click)="toggleRecipeMenu(recipe.id, $event)"
-                      [disabled]="deletingRecipeId === recipe.id"
-                    >
-                      <span aria-hidden="true">•••</span>
-                    </button>
-                    @if (openRecipeMenuId === recipe.id) {
-                      <div
-                        class="recipe-actions-popover"
-                        [id]="'recipe-actions-' + recipe.id"
-                        role="group"
-                        [attr.aria-label]="'Actions for ' + recipe.name"
-                      >
-                        <button type="button" (click)="startEditRecipe(recipe)">
-                          <span aria-hidden="true">✎</span>
-                          Edit
-                        </button>
-                        <button
-                          class="danger-action"
-                          type="button"
-                          (click)="requestRecipeDelete(recipe.id)"
-                        >
-                          <span aria-hidden="true">⌫</span>
-                          Delete
-                        </button>
-                      </div>
-                    }
-                  </div>
-                </div>
-
-                @if (deleteCandidateId === recipe.id) {
-                  <div
-                    class="delete-confirmation"
-                    role="group"
-                    [attr.aria-labelledby]="'delete-recipe-title-' + recipe.id"
-                    [attr.aria-describedby]="'delete-recipe-description-' + recipe.id"
-                  >
-                    <div>
-                      <strong [id]="'delete-recipe-title-' + recipe.id">
-                        Delete {{ recipe.name }}?
-                      </strong>
-                      <p [id]="'delete-recipe-description-' + recipe.id">
-                        {{ recipeUsageLabel(recipe) }}.
-                        @if (plannedMealUsageCount(recipe) > 0) {
-                          Remove it from those meal slots before deleting this recipe.
-                        } @else {
-                          This removes it from your recipe collection.
-                        }
-                      </p>
-                    </div>
-                    <div class="delete-confirmation-actions">
-                      <button
-                        #deleteCancelButton
-                        type="button"
-                        (click)="cancelRecipeDelete()"
-                      >
-                        Keep recipe
-                      </button>
-                      <button
-                        class="confirm-delete-button"
-                        type="button"
-                        (click)="confirmRecipeDelete(recipe)"
-                        [disabled]="deletingRecipeId === recipe.id || plannedMealUsageCount(recipe) > 0"
-                      >
-                        @if (plannedMealUsageCount(recipe) > 0) {
-                          Remove planned meals first
-                        } @else {
-                          {{ deletingRecipeId === recipe.id ? 'Deleting…' : 'Delete recipe' }}
-                        }
-                      </button>
-                    </div>
-                  </div>
-                }
-              </article>
-            } @empty {
-              <div class="empty-managed-recipes">
-                <span>🍽️</span>
-                <strong>Your collection is empty</strong>
-                <p>Choose New recipe to add your first one.</p>
-              </div>
-            }
-          </div>
-        </section>
-      </div>
-    </aside>
-  </div>
-}
-
 @if (undoRemoval; as removal) {
   <div class="undo-toast" role="status" aria-live="polite" aria-atomic="true">
     <span class="undo-toast-icon" aria-hidden="true">↶</span>
@@ -965,6 +601,7 @@
     <button
       class="undo-toast-action"
       type="button"
+      mat-button
       (click)="undoLastRemoval()"
       [disabled]="mealPlanMutationPending"
     >
@@ -973,6 +610,7 @@
     <button
       class="undo-toast-close"
       type="button"
+      mat-icon-button
       (click)="dismissUndoRemoval()"
       aria-label="Dismiss undo message"
     >
@@ -988,6 +626,7 @@
     <button
       class="undo-toast-action"
       type="button"
+      mat-button
       (click)="undoWeekBulkAction()"
       [disabled]="mealPlanMutationPending"
     >
@@ -996,6 +635,7 @@
     <button
       class="undo-toast-close"
       type="button"
+      mat-icon-button
       (click)="dismissWeekBulkUndo()"
       aria-label="Dismiss undo message"
     >
@@ -1004,48 +644,3 @@
   </div>
 }
 
-@if (weekBulkConfirm; as bulkConfirm) {
-  <div class="week-bulk-confirm-backdrop" (click)="cancelWeekBulkAction()">
-    <div
-      class="week-bulk-confirm"
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="week-bulk-confirm-title"
-      aria-describedby="week-bulk-confirm-description"
-      cdkTrapFocus
-      [cdkTrapFocusAutoCapture]="true"
-      (click)="$event.stopPropagation()"
-    >
-      <strong id="week-bulk-confirm-title">
-        @if (bulkConfirm.kind === 'copy') {
-          Replace this week with last week's plan?
-        } @else {
-          Clear every meal this week?
-        }
-      </strong>
-      <p id="week-bulk-confirm-description">
-        @if (bulkConfirm.kind === 'copy') {
-          This replaces the {{ bulkConfirm.previousEntries.length }} planned {{ bulkConfirm.previousEntries.length === 1 ? 'meal' : 'meals' }} already on this week's plan with last week's. You can undo right after.
-        } @else {
-          This removes the {{ bulkConfirm.previousEntries.length }} planned {{ bulkConfirm.previousEntries.length === 1 ? 'meal' : 'meals' }} from this week. You can undo right after.
-        }
-      </p>
-      <div class="week-bulk-confirm-actions">
-        <button type="button" (click)="cancelWeekBulkAction()">Cancel</button>
-        <button
-          #weekBulkConfirmButton
-          class="confirm-delete-button"
-          type="button"
-          cdkFocusInitial
-          (click)="confirmWeekBulkAction()"
-        >
-          @if (bulkConfirm.kind === 'copy') {
-            Copy last week
-          } @else {
-            Clear week
-          }
-        </button>
-      </div>
-    </div>
-  </div>
-}

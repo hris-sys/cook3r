@@ -17,20 +17,39 @@ import {
   DragDropModule,
 } from '@angular/cdk/drag-drop';
 import { ScrollingModule } from '@angular/cdk/scrolling';
-import { FormsModule, NgForm } from '@angular/forms';
+import { FormsModule } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatDatepickerModule, MatDatepickerInputEvent } from '@angular/material/datepicker';
+import { MatDialog } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatMenuModule } from '@angular/material/menu';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSelectModule } from '@angular/material/select';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { forkJoin } from 'rxjs';
 import { finalize } from 'rxjs/operators';
 
+import { apiErrorMessage } from './core/api-error.util';
+import { DayNutritionSummaryComponent } from './day-nutrition-summary.component';
 import { MealPlannerApiService } from './core/meal-planner-api.service';
 import {
-  MEAL_SLOTS,
+  RecipeManagerDialogComponent,
+  RecipeManagerDialogData,
+} from './dialogs/recipe-manager-dialog.component';
+import {
+  WeekBulkConfirmDialogComponent,
+  WeekBulkConfirmDialogData,
+} from './dialogs/week-bulk-confirm-dialog.component';
+import {
   MealPlanEntry,
   MealPlanWeekEntryInput,
   MealSlot,
   MealType,
   PlannerDay,
+  RECIPE_CATEGORIES,
   Recipe,
-  RecipePayload,
 } from './models/meal-planner.models';
 
 type DragPayload =
@@ -42,19 +61,11 @@ type DragPayload =
       originSlot: MealSlot;
     };
 
-type RecipeFormMode = 'create' | 'edit';
 type RecipeFilter = MealType | 'all';
 type CalendarView = 'grid' | 'list';
 type SlotPickerMode = 'add' | 'move';
 
 const RECIPE_SIDEBAR_COLLAPSED_KEY = 'cooker.recipeSidebarCollapsed.v1';
-
-interface RecipeDraft {
-  name: string;
-  total_servings: number | null;
-  meal_type: MealType;
-  emoji: string;
-}
 
 interface SlotPickerState {
   mode: SlotPickerMode;
@@ -93,96 +104,43 @@ interface WeekBulkUndoState {
     CommonModule,
     DragDropModule,
     FormsModule,
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatDatepickerModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatMenuModule,
+    MatProgressBarModule,
+    MatSelectModule,
+    MatTooltipModule,
     ScrollingModule,
+    DayNutritionSummaryComponent,
   ],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
 })
 export class AppComponent implements OnInit, OnDestroy {
   private readonly api = inject(MealPlannerApiService);
+  private readonly dialog = inject(MatDialog);
 
-  @ViewChild('recipeFormRef') private recipeForm?: NgForm;
   @ViewChild('recipeSearchInput')
   private recipeSearchInput?: ElementRef<HTMLInputElement>;
-  @ViewChild('manageRecipesButton')
-  private manageRecipesButton?: ElementRef<HTMLButtonElement>;
-  @ViewChild('managerNewRecipeButton')
-  private managerNewRecipeButton?: ElementRef<HTMLButtonElement>;
-  @ViewChild('recipeNameInput')
-  private recipeNameInput?: ElementRef<HTMLInputElement>;
-  @ViewChild('emojiPaletteToggle')
-  private emojiPaletteToggle?: ElementRef<HTMLButtonElement>;
-  @ViewChild('deleteCancelButton')
-  private deleteCancelButton?: ElementRef<HTMLButtonElement>;
-  @ViewChild('weekBulkConfirmButton')
-  private weekBulkConfirmButton?: ElementRef<HTMLButtonElement>;
-  @ViewChild('weekDatePickerInput')
-  private weekDatePickerInput?: ElementRef<HTMLInputElement>;
 
-  readonly mealSlots = MEAL_SLOTS;
-  readonly recipeCategories: ReadonlyArray<{
-    type: MealType;
-    label: string;
-    icon: string;
-  }> = [
-    { type: 'breakfast', label: 'Breakfast', icon: '🍳' },
-    { type: 'lunch', label: 'Lunch', icon: '🥗' },
-    { type: 'dinner', label: 'Dinner', icon: '🍲' },
-    { type: 'snack', label: 'Snacks', icon: '🍎' },
+  // Schedule row order (breakfast, lunch, snack, dinner) is deliberately its
+  // own sequence, independent of MEAL_SLOTS/recipeCategories.
+  readonly mealSlots: readonly MealSlot[] = [
+    'breakfast',
+    'lunch',
+    'snack',
+    'dinner',
   ];
+  readonly recipeCategories = RECIPE_CATEGORIES;
   readonly slotMeta: Record<MealSlot, { label: string; icon: string }> = {
     breakfast: { label: 'Breakfast', icon: '☼' },
     lunch: { label: 'Lunch', icon: '◒' },
     dinner: { label: 'Dinner', icon: '☾' },
     snack: { label: 'Snack', icon: '✦' },
   };
-  readonly emojiPresets = [
-    '🍳',
-    '🥞',
-    '🥣',
-    '🥐',
-    '🥗',
-    '🥪',
-    '🍜',
-    '🍝',
-    '🍲',
-    '🍛',
-    '🌮',
-    '🍎',
-  ] as const;
-  readonly emojiPalette = [
-    { emoji: '🧇', label: 'waffle' },
-    { emoji: '🥯', label: 'bagel' },
-    { emoji: '🍞', label: 'bread' },
-    { emoji: '🧀', label: 'cheese' },
-    { emoji: '🥑', label: 'avocado' },
-    { emoji: '🥦', label: 'broccoli' },
-    { emoji: '🌽', label: 'corn' },
-    { emoji: '🥔', label: 'potato' },
-    { emoji: '🫘', label: 'beans' },
-    { emoji: '🥙', label: 'stuffed flatbread' },
-    { emoji: '🍔', label: 'burger' },
-    { emoji: '🍕', label: 'pizza' },
-    { emoji: '🍣', label: 'sushi' },
-    { emoji: '🍤', label: 'shrimp' },
-    { emoji: '🥟', label: 'dumplings' },
-    { emoji: '🥘', label: 'pan meal' },
-    { emoji: '🍚', label: 'rice' },
-    { emoji: '🍗', label: 'chicken' },
-    { emoji: '🥩', label: 'steak' },
-    { emoji: '🐟', label: 'fish' },
-    { emoji: '🍇', label: 'grapes' },
-    { emoji: '🍓', label: 'strawberry' },
-    { emoji: '🫐', label: 'blueberries' },
-    { emoji: '🍌', label: 'banana' },
-    { emoji: '🥜', label: 'nuts' },
-    { emoji: '🍪', label: 'cookie' },
-    { emoji: '🍰', label: 'cake' },
-    { emoji: '🧁', label: 'cupcake' },
-    { emoji: '🥤', label: 'smoothie' },
-    { emoji: '☕', label: 'hot drink' },
-  ] as const;
-
   weekStart = this.startOfWeek(new Date());
   days: PlannerDay[] = [];
   recipes: Recipe[] = [];
@@ -202,31 +160,12 @@ export class AppComponent implements OnInit, OnDestroy {
   slotPickerTargetDate = '';
   slotPickerTargetSlot: MealSlot = 'breakfast';
   undoRemoval: UndoRemovalState | null = null;
-  weekBulkConfirm: WeekBulkAction | null = null;
   weekBulkUndo: WeekBulkUndoState | null = null;
   weekActionPending = false;
-  isWeekDatePickerOpen = false;
-  isRecipeManagerOpen = false;
-  isRecipeEditorOpen = false;
-  isEmojiPaletteOpen = false;
-  openRecipeMenuId: number | null = null;
-  recipeFormMode: RecipeFormMode = 'create';
-  editingRecipeId: number | null = null;
   private defaultRecipeMealType: MealType = 'breakfast';
-  recipeDraft: RecipeDraft = this.emptyRecipeDraft();
-  recipeSaving = false;
-  deletingRecipeId: number | null = null;
-  deleteCandidateId: number | null = null;
-  emojiChoiceExplicit = false;
-  recipeManagementError = '';
-  recipeManagementNotice = '';
   private calendarViewWasChosen = false;
-  private recipeMenuTrigger: HTMLElement | null = null;
-  private deleteReturnFocus: HTMLElement | null = null;
   private slotPickerTrigger: HTMLElement | null = null;
   private undoRemovalTimer: ReturnType<typeof setTimeout> | null = null;
-  private weekBulkConfirmTrigger: HTMLElement | null = null;
-  private weekDatePickerTrigger: HTMLElement | null = null;
   private weekBulkUndoTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly canEnterRecipeLibrary = (
@@ -335,17 +274,6 @@ export class AppComponent implements OnInit, OnDestroy {
     return this.dateKey(this.weekStart) === this.dateKey(this.startOfWeek(new Date()));
   }
 
-  get recipeFormTitle(): string {
-    return this.recipeFormMode === 'edit' ? 'Edit recipe' : 'Create a recipe';
-  }
-
-  get recipeFormActionLabel(): string {
-    if (this.recipeSaving) {
-      return this.recipeFormMode === 'edit' ? 'Saving…' : 'Creating…';
-    }
-    return this.recipeFormMode === 'edit' ? 'Save changes' : 'Create recipe';
-  }
-
   get slotPickerRecipe(): Recipe | null {
     if (!this.slotPicker) {
       return null;
@@ -373,62 +301,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   @HostListener('document:keydown.escape')
   closeOpenOverlayOnEscape(): void {
-    if (this.weekBulkConfirm) {
-      this.cancelWeekBulkAction();
-      return;
-    }
-    if (this.isWeekDatePickerOpen) {
-      this.closeWeekDatePicker();
-      return;
-    }
     if (this.slotPicker) {
       this.closeSlotPicker();
-      return;
-    }
-    if (this.isRecipeManagerOpen) {
-      if (this.isEmojiPaletteOpen) {
-        this.closeEmojiPalette();
-        return;
-      }
-      if (this.openRecipeMenuId !== null) {
-        this.closeRecipeMenu();
-        return;
-      }
-      if (this.deleteCandidateId !== null) {
-        this.cancelRecipeDelete();
-        return;
-      }
-      this.closeRecipeManager();
-    }
-  }
-
-  @HostListener('document:click', ['$event'])
-  closeManagerPopoversOnOutsideClick(event: MouseEvent): void {
-    if (!this.isRecipeManagerOpen || !(event.target instanceof Element)) {
-      return;
-    }
-    if (
-      this.openRecipeMenuId !== null &&
-      !event.target.closest('.managed-recipe-menu')
-    ) {
-      this.closeRecipeMenu(false);
-    }
-    if (
-      this.isEmojiPaletteOpen &&
-      !event.target.closest('.emoji-picker')
-    ) {
-      this.closeEmojiPalette(false);
-    }
-  }
-
-  @HostListener('document:click', ['$event'])
-  closeWeekDatePickerOnOutsideClick(event: MouseEvent): void {
-    if (
-      this.isWeekDatePickerOpen &&
-      event.target instanceof Element &&
-      !event.target.closest('.week-label-row')
-    ) {
-      this.closeWeekDatePicker(false);
     }
   }
 
@@ -527,279 +401,13 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   openRecipeManager(): void {
-    this.resetRecipeEditorState();
-    this.recipeManagementError = '';
-    this.recipeManagementNotice = '';
-    this.isRecipeManagerOpen = true;
-    this.refreshRecipesForManager();
-  }
-
-  closeRecipeManager(): void {
-    this.isRecipeManagerOpen = false;
-    this.resetRecipeEditorState();
-    setTimeout(() => this.manageRecipesButton?.nativeElement.focus());
-  }
-
-  startCreateRecipe(): void {
-    this.closeRecipeMenu(false);
-    this.closeEmojiPalette(false);
-    this.isRecipeEditorOpen = true;
-    this.recipeFormMode = 'create';
-    this.editingRecipeId = null;
-    this.emojiChoiceExplicit = false;
-    this.setRecipeDraft(this.emptyRecipeDraft());
-    this.deleteCandidateId = null;
-    this.deleteReturnFocus = null;
-    this.recipeManagementError = '';
-    this.recipeManagementNotice = '';
-    this.focusRecipeName();
-  }
-
-  startEditRecipe(recipe: Recipe): void {
-    this.closeRecipeMenu(false);
-    this.closeEmojiPalette(false);
-    this.isRecipeEditorOpen = true;
-    this.recipeFormMode = 'edit';
-    this.editingRecipeId = recipe.id;
-    this.emojiChoiceExplicit = Boolean(recipe.emoji?.trim());
-    this.setRecipeDraft({
-      name: recipe.name,
-      total_servings: recipe.total_servings,
-      meal_type: recipe.meal_type,
-      emoji: recipe.emoji ?? '',
+    const ref = this.dialog.open(RecipeManagerDialogComponent, {
+      data: { defaultMealType: this.defaultRecipeMealType } satisfies RecipeManagerDialogData,
+      panelClass: 'recipe-manager-panel',
+      maxWidth: '95vw',
+      autoFocus: 'first-tabbable',
     });
-    this.deleteCandidateId = null;
-    this.deleteReturnFocus = null;
-    this.recipeManagementError = '';
-    this.recipeManagementNotice = '';
-    this.focusRecipeName();
-  }
-
-  closeRecipeEditor(restoreFocus = true): void {
-    this.resetRecipeEditorState();
-    if (restoreFocus) {
-      setTimeout(() => this.managerNewRecipeButton?.nativeElement.focus());
-    }
-  }
-
-  onRecipeNameChange(name: string): void {
-    this.recipeDraft.name = name;
-    this.applySuggestedEmoji();
-  }
-
-  onRecipeMealTypeChange(mealType: MealType): void {
-    this.recipeDraft.meal_type = mealType;
-    this.applySuggestedEmoji();
-  }
-
-  chooseRecipeEmoji(emoji: string): void {
-    this.emojiChoiceExplicit = true;
-    this.recipeDraft.emoji = emoji;
-    this.closeEmojiPalette();
-  }
-
-  clearRecipeEmoji(): void {
-    this.emojiChoiceExplicit = true;
-    this.recipeDraft.emoji = '';
-    this.closeEmojiPalette(false);
-  }
-
-  toggleEmojiPalette(): void {
-    this.isEmojiPaletteOpen = !this.isEmojiPaletteOpen;
-  }
-
-  closeEmojiPalette(restoreFocus = true): void {
-    if (!this.isEmojiPaletteOpen) {
-      return;
-    }
-    this.isEmojiPaletteOpen = false;
-    if (restoreFocus) {
-      setTimeout(() => this.emojiPaletteToggle?.nativeElement.focus());
-    }
-  }
-
-  toggleRecipeMenu(recipeId: number, event: Event): void {
-    const trigger = event.currentTarget;
-    if (!(trigger instanceof HTMLElement)) {
-      return;
-    }
-    if (this.openRecipeMenuId === recipeId) {
-      this.closeRecipeMenu();
-      return;
-    }
-    this.closeEmojiPalette(false);
-    this.openRecipeMenuId = recipeId;
-    this.recipeMenuTrigger = trigger;
-  }
-
-  closeRecipeMenu(restoreFocus = true): void {
-    if (this.openRecipeMenuId === null) {
-      return;
-    }
-    const trigger = this.recipeMenuTrigger;
-    this.openRecipeMenuId = null;
-    this.recipeMenuTrigger = null;
-    if (restoreFocus && trigger?.isConnected) {
-      setTimeout(() => trigger.focus());
-    }
-  }
-
-  plannedMealUsageCount(recipe: Recipe): number {
-    return Math.max(0, recipe.planned_meal_count ?? 0);
-  }
-
-  recipeUsageLabel(recipe: Recipe): string {
-    const usageCount = this.plannedMealUsageCount(recipe);
-    return `Used in ${usageCount} planned ${usageCount === 1 ? 'meal' : 'meals'}`;
-  }
-
-  mealTypeLabel(mealType: MealType): string {
-    return this.recipeCategories.find((category) => category.type === mealType)
-      ?.label ?? 'Recipe';
-  }
-
-  saveRecipe(isFormValid: boolean | null): void {
-    const totalServings = this.recipeDraft.total_servings;
-    if (
-      !isFormValid ||
-      this.recipeSaving ||
-      totalServings === null ||
-      totalServings < 0 ||
-      totalServings > 100
-    ) {
-      return;
-    }
-
-    const payload: RecipePayload = {
-      name: this.recipeDraft.name.trim(),
-      total_servings: totalServings,
-      meal_type: this.recipeDraft.meal_type,
-      emoji: this.recipeDraft.emoji.trim() || null,
-    };
-    if (!payload.name) {
-      return;
-    }
-
-    const isEditing =
-      this.recipeFormMode === 'edit' && this.editingRecipeId !== null;
-    const request = isEditing
-      ? this.api.updateRecipe(this.editingRecipeId as number, payload)
-      : this.api.createRecipe(payload);
-
-    this.recipeSaving = true;
-    this.recipeManagementError = '';
-    this.recipeManagementNotice = '';
-    request
-      .pipe(finalize(() => (this.recipeSaving = false)))
-      .subscribe({
-        next: (savedRecipe) => {
-          this.recipes = this.sortedRecipes(
-            isEditing
-              ? this.recipes.map((recipe) =>
-                  recipe.id === savedRecipe.id ? savedRecipe : recipe,
-                )
-              : [...this.recipes, savedRecipe],
-          );
-          this.entries = this.entries.map((entry) =>
-            entry.recipe_id === savedRecipe.id ||
-            entry.recipe.id === savedRecipe.id
-              ? {
-                  ...entry,
-                  recipe_id: savedRecipe.id,
-                  recipe: savedRecipe,
-                }
-              : entry,
-          );
-          this.defaultRecipeMealType = savedRecipe.meal_type;
-          this.closeRecipeEditor();
-          this.recipeManagementNotice = isEditing
-            ? `${savedRecipe.name} was updated.`
-            : `${savedRecipe.name} was added to your recipes.`;
-        },
-        error: (error: HttpErrorResponse) => {
-          this.recipeManagementError = this.apiErrorMessage(
-            error,
-            `We could not ${isEditing ? 'update' : 'create'} that recipe. Please try again.`,
-          );
-        },
-      });
-  }
-
-  requestRecipeDelete(recipeId: number): void {
-    this.deleteReturnFocus = this.recipeMenuTrigger;
-    this.closeRecipeMenu(false);
-    this.closeEmojiPalette(false);
-    this.deleteCandidateId = recipeId;
-    this.recipeManagementError = '';
-    this.recipeManagementNotice = '';
-    setTimeout(() => this.deleteCancelButton?.nativeElement.focus());
-  }
-
-  cancelRecipeDelete(restoreFocus = true): void {
-    const trigger = this.deleteReturnFocus;
-    this.deleteCandidateId = null;
-    this.deleteReturnFocus = null;
-    if (restoreFocus && trigger?.isConnected) {
-      setTimeout(() => trigger.focus());
-    }
-  }
-
-  confirmRecipeDelete(recipe: Recipe): void {
-    if (
-      this.deletingRecipeId !== null ||
-      this.plannedMealUsageCount(recipe) > 0
-    ) {
-      return;
-    }
-
-    this.deletingRecipeId = recipe.id;
-    this.recipeManagementError = '';
-    this.recipeManagementNotice = '';
-    this.api
-      .deleteRecipe(recipe.id)
-      .pipe(finalize(() => (this.deletingRecipeId = null)))
-      .subscribe({
-        next: () => {
-          this.recipes = this.recipes.filter((item) => item.id !== recipe.id);
-          this.entries = this.entries.filter(
-            (entry) =>
-              entry.recipe_id !== recipe.id && entry.recipe.id !== recipe.id,
-          );
-          if (this.slotPicker?.recipeId === recipe.id) {
-            this.closeSlotPicker();
-          }
-          if (this.undoRemoval?.recipeId === recipe.id) {
-            this.dismissUndoRemoval();
-          }
-          if (this.activeDrag?.recipe.id === recipe.id) {
-            this.endDrag();
-          }
-          const wasBeingEdited = this.editingRecipeId === recipe.id;
-          if (wasBeingEdited) {
-            this.closeRecipeEditor(false);
-          } else {
-            this.deleteCandidateId = null;
-            this.deleteReturnFocus = null;
-          }
-          this.recipeManagementNotice = `${recipe.name} was deleted.`;
-          setTimeout(() => this.managerNewRecipeButton?.nativeElement.focus());
-        },
-        error: (error: HttpErrorResponse) => {
-          const conflict = error.status === 409;
-          this.recipeManagementError = conflict
-            ? this.apiErrorMessage(
-                error,
-                'This recipe is used in a planned meal. Remove it from the plan before deleting the recipe.',
-              )
-            : this.apiErrorMessage(
-                error,
-                'We could not delete that recipe. Please try again.',
-              );
-          if (conflict) {
-            this.refreshRecipesForManager();
-          }
-        },
-      });
+    ref.afterClosed().subscribe(() => this.reconcileRecipeInventory());
   }
 
   previousWeek(): void {
@@ -826,50 +434,21 @@ export class AppComponent implements OnInit, OnDestroy {
     this.loadWeek();
   }
 
-  toggleWeekDatePicker(event?: Event): void {
-    if (this.isWeekDatePickerOpen) {
-      this.closeWeekDatePicker();
-      return;
-    }
-    if (this.mealPlanMutationPending) {
-      return;
-    }
-    this.weekDatePickerTrigger =
-      event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-    this.isWeekDatePickerOpen = true;
-    setTimeout(() => this.weekDatePickerInput?.nativeElement.focus());
-  }
-
-  closeWeekDatePicker(restoreFocus = true): void {
-    if (!this.isWeekDatePickerOpen) {
-      return;
-    }
-    this.isWeekDatePickerOpen = false;
-    const trigger = this.weekDatePickerTrigger;
-    this.weekDatePickerTrigger = null;
-    if (restoreFocus && trigger?.isConnected) {
-      setTimeout(() => trigger.focus());
-    }
-  }
-
-  onWeekDatePicked(event: Event): void {
-    const value = (event.target as HTMLInputElement).value;
-    if (!value) {
+  onWeekDatePicked(event: MatDatepickerInputEvent<Date>): void {
+    const picked = event.value;
+    if (!picked) {
       return;
     }
     this.dismissUndoRemoval();
-    this.weekStart = this.startOfWeek(this.parseDateKey(value));
+    this.weekStart = this.startOfWeek(picked);
     this.setDays();
     this.loadWeek();
-    this.closeWeekDatePicker(false);
   }
 
-  requestCopyLastWeek(event?: Event): void {
+  requestCopyLastWeek(): void {
     if (this.mealPlanMutationPending) {
       return;
     }
-    this.weekBulkConfirmTrigger =
-      event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
     const previousWeekKey = this.dateKey(this.addDays(this.weekStart, -7));
     const targetWeekStart = this.dateKey(this.weekStart);
 
@@ -882,7 +461,6 @@ export class AppComponent implements OnInit, OnDestroy {
         next: (previousWeekPlan) => {
           if (previousWeekPlan.entries.length === 0) {
             this.errorMessage = 'Last week has no planned meals to copy.';
-            this.weekBulkConfirmTrigger = null;
             return;
           }
           const desiredEntries: MealPlanWeekEntryInput[] =
@@ -891,23 +469,20 @@ export class AppComponent implements OnInit, OnDestroy {
               slot: entry.slot,
               recipe_id: entry.recipe_id,
             }));
-          const action: WeekBulkAction = {
-            kind: 'copy',
+          const action = {
+            kind: 'copy' as const,
             targetWeekStart,
             desiredEntries,
             previousEntries: this.weekEntriesAsInput(this.entries),
           };
           if (this.entries.length > 0) {
-            this.weekBulkConfirm = action;
-            setTimeout(() => this.weekBulkConfirmButton?.nativeElement.focus());
+            this.openWeekBulkConfirmDialog(action);
           } else {
-            this.weekBulkConfirmTrigger = null;
             this.runWeekBulkAction(action, "Copied last week's plan.");
           }
         },
         error: (error: HttpErrorResponse) => {
-          this.weekBulkConfirmTrigger = null;
-          this.errorMessage = this.apiErrorMessage(
+          this.errorMessage = apiErrorMessage(
             error,
             'We could not load last week to copy. Please try again.',
           );
@@ -915,46 +490,40 @@ export class AppComponent implements OnInit, OnDestroy {
       });
   }
 
-  requestClearWeek(event?: Event): void {
+  requestClearWeek(): void {
     if (this.mealPlanMutationPending || this.entries.length === 0) {
       return;
     }
-    this.weekBulkConfirmTrigger =
-      event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-    this.weekBulkConfirm = {
+    this.openWeekBulkConfirmDialog({
       kind: 'clear',
       targetWeekStart: this.dateKey(this.weekStart),
       desiredEntries: [],
       previousEntries: this.weekEntriesAsInput(this.entries),
-    };
-    setTimeout(() => this.weekBulkConfirmButton?.nativeElement.focus());
+    });
   }
 
-  confirmWeekBulkAction(): void {
-    const action = this.weekBulkConfirm;
-    if (!action) {
-      return;
-    }
-    this.weekBulkConfirm = null;
-    const trigger = this.weekBulkConfirmTrigger;
-    this.weekBulkConfirmTrigger = null;
-    if (trigger?.isConnected) {
-      setTimeout(() => trigger.focus());
-    }
-    const label =
-      action.kind === 'copy'
-        ? "Copied last week's plan."
-        : 'Cleared this week\'s plan.';
-    this.runWeekBulkAction(action, label);
-  }
-
-  cancelWeekBulkAction(): void {
-    this.weekBulkConfirm = null;
-    const trigger = this.weekBulkConfirmTrigger;
-    this.weekBulkConfirmTrigger = null;
-    if (trigger?.isConnected) {
-      setTimeout(() => trigger.focus());
-    }
+  private openWeekBulkConfirmDialog(
+    action: WeekBulkAction & { kind: 'copy' | 'clear' },
+  ): void {
+    const ref = this.dialog.open(WeekBulkConfirmDialogComponent, {
+      data: {
+        kind: action.kind,
+        previousEntryCount: action.previousEntries.length,
+      } satisfies WeekBulkConfirmDialogData,
+      panelClass: 'week-bulk-confirm-panel',
+      width: 'min(400px, calc(100vw - 48px))',
+      autoFocus: 'first-tabbable',
+    });
+    ref.afterClosed().subscribe((confirmed: boolean | undefined) => {
+      if (!confirmed) {
+        return;
+      }
+      const label =
+        action.kind === 'copy'
+          ? "Copied last week's plan."
+          : "Cleared this week's plan.";
+      this.runWeekBulkAction(action, label);
+    });
   }
 
   undoWeekBulkAction(): void {
@@ -978,6 +547,10 @@ export class AppComponent implements OnInit, OnDestroy {
   dismissWeekBulkUndo(): void {
     this.clearWeekBulkUndoTimer();
     this.weekBulkUndo = null;
+  }
+
+  entriesForDay(date: string): MealPlanEntry[] {
+    return this.entries.filter((entry) => entry.date === date);
   }
 
   entryFor(date: string, slot: MealSlot): MealPlanEntry | undefined {
@@ -1006,6 +579,11 @@ export class AppComponent implements OnInit, OnDestroy {
 
   get distinctRecipeCountThisWeek(): number {
     return new Set(this.entries.map((entry) => entry.recipe_id)).size;
+  }
+
+  mealTypeLabel(mealType: MealType): string {
+    return this.recipeCategories.find((category) => category.type === mealType)
+      ?.label ?? 'Recipe';
   }
 
   recipeEmoji(recipe: Recipe): string {
@@ -1042,6 +620,19 @@ export class AppComponent implements OnInit, OnDestroy {
 
   isFirstRunOutRecipe(recipe: Recipe): boolean {
     return this.runOutRecipes[0]?.id === recipe.id;
+  }
+
+  recipeMacros(recipe: Recipe): ReadonlyArray<{ label: string; grams: number }> {
+    return [
+      { label: 'C', grams: recipe.carbs_per_serving },
+      { label: 'P', grams: recipe.protein_per_serving },
+      { label: 'Fats', grams: recipe.fat_per_serving },
+      { label: 'Fiber', grams: recipe.fiber_per_serving },
+    ];
+  }
+
+  formatGrams(value: number): string {
+    return Number.isInteger(value) ? `${value}g` : `${value.toFixed(1)}g`;
   }
 
   selectRecipeCategory(filter: RecipeFilter): void {
@@ -1233,7 +824,7 @@ export class AppComponent implements OnInit, OnDestroy {
           this.recipes = previousRecipes;
           this.entries = previousEntries;
           this.syncRecipeReferences();
-          this.errorMessage = this.apiErrorMessage(
+          this.errorMessage = apiErrorMessage(
             error,
             'That change could not be saved. Please try again.',
           );
@@ -1299,7 +890,7 @@ export class AppComponent implements OnInit, OnDestroy {
           }
         },
         error: (error: HttpErrorResponse) => {
-          this.errorMessage = this.apiErrorMessage(
+          this.errorMessage = apiErrorMessage(
             error,
             'That action could not be completed. Please try again.',
           );
@@ -1578,85 +1169,6 @@ export class AppComponent implements OnInit, OnDestroy {
     }));
   }
 
-  private emptyRecipeDraft(): RecipeDraft {
-    return {
-      name: '',
-      total_servings: 2,
-      meal_type: this.defaultRecipeMealType,
-      emoji: '',
-    };
-  }
-
-  private resetRecipeEditorState(): void {
-    this.closeEmojiPalette(false);
-    this.closeRecipeMenu(false);
-    this.isRecipeEditorOpen = false;
-    this.recipeFormMode = 'create';
-    this.editingRecipeId = null;
-    this.emojiChoiceExplicit = false;
-    this.deleteCandidateId = null;
-    this.deleteReturnFocus = null;
-    this.setRecipeDraft(this.emptyRecipeDraft());
-  }
-
-  private focusRecipeName(): void {
-    setTimeout(() => this.recipeNameInput?.nativeElement.focus());
-  }
-
-  private applySuggestedEmoji(): void {
-    if (this.emojiChoiceExplicit) {
-      return;
-    }
-    this.recipeDraft.emoji = this.suggestedRecipeEmoji(
-      this.recipeDraft.name,
-      this.recipeDraft.meal_type,
-    );
-  }
-
-  private suggestedRecipeEmoji(name: string, mealType: MealType): string {
-    const normalizedName = name.trim().toLocaleLowerCase();
-    if (!normalizedName) {
-      return '';
-    }
-
-    const suggestions: ReadonlyArray<{
-      terms: readonly string[];
-      emoji: string;
-    }> = [
-      { terms: ['pancake', 'crepe', 'waffle'], emoji: '🥞' },
-      { terms: ['egg', 'omelet', 'omelette'], emoji: '🍳' },
-      { terms: ['yogurt', 'oat', 'porridge', 'cereal'], emoji: '🥣' },
-      { terms: ['croissant', 'toast', 'bread', 'bagel'], emoji: '🥐' },
-      { terms: ['salad', 'greens'], emoji: '🥗' },
-      { terms: ['sandwich', 'wrap'], emoji: '🥪' },
-      { terms: ['noodle', 'ramen'], emoji: '🍜' },
-      { terms: ['pasta', 'spaghetti', 'lasagna'], emoji: '🍝' },
-      { terms: ['soup', 'stew'], emoji: '🍲' },
-      { terms: ['curry'], emoji: '🍛' },
-      { terms: ['taco', 'burrito'], emoji: '🌮' },
-      { terms: ['pizza'], emoji: '🍕' },
-      { terms: ['salmon', 'sushi', 'fish'], emoji: '🍣' },
-      { terms: ['smoothie', 'shake', 'juice'], emoji: '🥤' },
-      { terms: ['apple', 'fruit'], emoji: '🍎' },
-      { terms: ['cookie', 'biscuit', 'dessert'], emoji: '🍪' },
-      { terms: ['nut', 'almond', 'peanut'], emoji: '🥜' },
-    ];
-    const match = suggestions.find(({ terms }) =>
-      terms.some((term) => normalizedName.includes(term)),
-    );
-    if (match) {
-      return match.emoji;
-    }
-
-    const mealTypeDefaults: Record<MealType, string> = {
-      breakfast: '🍳',
-      lunch: '🥗',
-      dinner: '🍲',
-      snack: '🍎',
-    };
-    return mealTypeDefaults[mealType];
-  }
-
   private restoreRecipeSidebarPreference(): void {
     if (typeof window === 'undefined') {
       return;
@@ -1681,16 +1193,6 @@ export class AppComponent implements OnInit, OnDestroy {
     } catch {
       // Storage may be unavailable in private or restricted browser contexts.
     }
-  }
-
-  private setRecipeDraft(draft: RecipeDraft): void {
-    this.recipeDraft = draft;
-    this.recipeForm?.resetForm({
-      recipeName: draft.name,
-      totalServings: draft.total_servings,
-      mealType: draft.meal_type,
-      recipeEmoji: draft.emoji,
-    });
   }
 
   private applyInventoryChanges(
@@ -1739,21 +1241,6 @@ export class AppComponent implements OnInit, OnDestroy {
       });
   }
 
-  private refreshRecipesForManager(): void {
-    this.api.getRecipes().subscribe({
-      next: (recipes) => {
-        this.recipes = this.sortedRecipes(recipes);
-        this.syncRecipeReferences();
-      },
-      error: () => {
-        if (!this.recipeManagementError) {
-          this.recipeManagementError =
-            'We could not refresh recipe usage. Close the manager and try again before deleting.';
-        }
-      },
-    });
-  }
-
   private syncRecipeReferences(): void {
     const recipesById = new Map(
       this.recipes.map((recipe) => [recipe.id, recipe] as const),
@@ -1785,8 +1272,4 @@ export class AppComponent implements OnInit, OnDestroy {
     );
   }
 
-  private apiErrorMessage(error: HttpErrorResponse, fallback: string): string {
-    const detail = error.error?.detail;
-    return typeof detail === 'string' ? detail : fallback;
-  }
 }

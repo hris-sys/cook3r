@@ -1,0 +1,150 @@
+<header class="manager-header">
+  <div>
+    <p class="eyebrow">Your collection</p>
+    <h2 mat-dialog-title>Manage recipes</h2>
+    <p>Review, create, and update recipes in your collection.</p>
+  </div>
+  <button
+    class="manager-close-button"
+    type="button"
+    mat-icon-button
+    (click)="close()"
+    aria-label="Close recipe manager"
+  >
+    ×
+  </button>
+</header>
+
+<mat-dialog-content class="manager-body">
+  <section class="managed-recipes" aria-labelledby="managed-recipes-title">
+    <div class="collection-heading">
+      <div>
+        <p class="eyebrow">Recipe collection</p>
+        <h3 id="managed-recipes-title">All recipes</h3>
+      </div>
+      <div class="collection-heading-actions">
+        <span>{{ recipes.length }}</span>
+        <button
+          class="new-recipe-button"
+          type="button"
+          mat-flat-button
+          cdkFocusInitial
+          (click)="openCreate()"
+        >
+          <span aria-hidden="true">+</span>
+          New recipe
+        </button>
+      </div>
+    </div>
+
+    @if (errorMessage) {
+      <div class="manager-message is-error" role="alert">
+        <span>!</span>
+        {{ errorMessage }}
+      </div>
+    }
+    @if (notice) {
+      <div class="manager-message is-success" role="status">
+        <span>✓</span>
+        {{ notice }}
+      </div>
+    }
+
+    <div class="managed-recipe-list">
+      @for (recipe of recipes; track recipe.id) {
+        <article
+          class="managed-recipe"
+          [class.is-confirming-delete]="deleteCandidateId === recipe.id"
+          [class.is-run-out]="!hasAvailableServings(recipe)"
+        >
+          <div class="managed-recipe-summary">
+            <span class="managed-recipe-emoji" aria-hidden="true">{{ recipeEmoji(recipe) }}</span>
+            <div>
+              <strong>{{ recipe.name }}</strong>
+              <small>
+                {{ mealTypeLabel(recipe.meal_type) }} · {{ servingsLeftLabel(recipe) }}
+              </small>
+              <small class="recipe-usage">{{ recipeUsageLabel(recipe) }}</small>
+            </div>
+            <div class="managed-recipe-menu">
+              <button
+                class="recipe-overflow-button"
+                type="button"
+                mat-icon-button
+                [matMenuTriggerFor]="recipeMenu"
+                [attr.aria-label]="'Actions for ' + recipe.name"
+                [disabled]="deletingRecipeId === recipe.id"
+              >
+                <span aria-hidden="true">⋮</span>
+              </button>
+              <mat-menu #recipeMenu="matMenu" xPosition="before">
+                <button mat-menu-item type="button" (click)="openEdit(recipe)">
+                  <span aria-hidden="true">✎</span>
+                  Edit
+                </button>
+                <button
+                  mat-menu-item
+                  class="danger-action"
+                  type="button"
+                  (click)="requestDelete(recipe.id)"
+                >
+                  <span aria-hidden="true">⌫</span>
+                  Delete
+                </button>
+              </mat-menu>
+            </div>
+          </div>
+
+          @if (deleteCandidateId === recipe.id) {
+            <div
+              class="delete-confirmation"
+              role="group"
+              [attr.aria-labelledby]="'delete-recipe-title-' + recipe.id"
+              [attr.aria-describedby]="'delete-recipe-description-' + recipe.id"
+            >
+              <div>
+                <strong [id]="'delete-recipe-title-' + recipe.id">
+                  Delete {{ recipe.name }}?
+                </strong>
+                <p [id]="'delete-recipe-description-' + recipe.id">
+                  {{ recipeUsageLabel(recipe) }}.
+                  @if (plannedMealUsageCount(recipe) > 0) {
+                    Remove it from those meal slots before deleting this recipe.
+                  } @else {
+                    This removes it from your recipe collection.
+                  }
+                </p>
+              </div>
+              <div class="delete-confirmation-actions">
+                <button class="keep-recipe-button" type="button" mat-stroked-button (click)="cancelDelete()">
+                  Keep recipe
+                </button>
+                <button
+                  class="confirm-delete-button"
+                  type="button"
+                  mat-flat-button
+                  (click)="confirmDelete(recipe)"
+                  [disabled]="deletingRecipeId === recipe.id || plannedMealUsageCount(recipe) > 0"
+                >
+                  @if (plannedMealUsageCount(recipe) > 0) {
+                    Remove planned meals first
+                  } @else {
+                    {{ deletingRecipeId === recipe.id ? 'Deleting…' : 'Delete recipe' }}
+                  }
+                </button>
+              </div>
+            </div>
+          }
+        </article>
+      } @empty {
+        @if (!loading) {
+          <div class="empty-managed-recipes">
+            <span>🍽️</span>
+            <strong>Your collection is empty</strong>
+            <p>Choose New recipe to add your first one.</p>
+          </div>
+        }
+      }
+    </div>
+  </section>
+</mat-dialog-content>

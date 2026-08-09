@@ -1,0 +1,254 @@
+:host {
+  display: block;
+}
+
+.editor-heading {
+  align-items: flex-start;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+
+  > div > span {
+    color: var(--terracotta);
+    display: block;
+    font-size: 8px;
+    font-weight: 850;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+  }
+
+  h2[mat-dialog-title] {
+    font-family: var(--display-font);
+    font-size: 22px;
+    letter-spacing: -0.4px;
+    margin: 2px 0 0;
+  }
+}
+
+.editor-close-button {
+  color: #72756d;
+  flex: 0 0 auto;
+  font-size: 20px;
+
+  &:hover:not(:disabled) {
+    color: var(--ink);
+  }
+
+  &:disabled {
+    cursor: wait;
+    opacity: 0.55;
+  }
+}
+
+.manager-message {
+  align-items: center;
+  border: 1px solid;
+  border-radius: 10px;
+  display: flex;
+  font-size: 10px;
+  gap: 8px;
+  line-height: 1.4;
+  margin: 0 0 14px;
+  padding: 9px 10px;
+
+  > span {
+    align-items: center;
+    border-radius: 50%;
+    display: inline-flex;
+    flex: 0 0 auto;
+    font-size: 8px;
+    font-weight: 900;
+    height: 17px;
+    justify-content: center;
+    width: 17px;
+  }
+
+  &.is-error {
+    background: #fff1eb;
+    border-color: #efc8b7;
+    color: #864d37;
+
+    > span {
+      background: var(--terracotta);
+      color: #fff;
+    }
+  }
+}
+
+.recipe-form {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(380px, 100%);
+
+  mat-form-field {
+    width: 100%;
+  }
+}
+
+.emoji-field,
+.macro-field {
+  border: 0;
+  margin: 1px 0 0;
+  min-width: 0;
+  padding: 0;
+
+  legend {
+    width: 100%;
+
+    small {
+      color: #a1a29b;
+      font-size: 8px;
+      font-weight: 650;
+      letter-spacing: 0;
+      margin-left: 5px;
+      text-transform: none;
+    }
+  }
+}
+
+.macro-inputs {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.emoji-selection {
+  align-items: center;
+  background: #fbfaf6;
+  border: 1px solid #e1dfd7;
+  border-radius: 11px;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  padding: 7px;
+}
+
+.emoji-selection-copy {
+  min-width: 0;
+
+  strong,
+  small {
+    display: block;
+  }
+
+  strong {
+    font-size: 10px;
+  }
+
+  small {
+    color: var(--muted);
+    font-size: 8px;
+    line-height: 1.35;
+    margin-top: 2px;
+  }
+}
+
+.emoji-clear-button {
+  --mat-button-text-label-text-size: 9px;
+  --mat-button-text-label-text-weight: 800;
+  --mat-button-text-horizontal-padding: 8px;
+  color: #7c5c50;
+}
+
+.emoji-preview {
+  align-items: center;
+  background: #f1eee4;
+  border-radius: 10px;
+  display: inline-flex;
+  font-size: 21px;
+  height: 42px;
+  justify-content: center;
+  overflow: hidden;
+  width: 42px;
+}
+
+.emoji-presets {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin-top: 8px;
+
+  button {
+    align-items: center;
+    background: #f7f5ef;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 16px;
+    height: 31px;
+    justify-content: center;
+    min-width: 0;
+    padding: 0;
+
+    &:hover {
+      background: #eeeee6;
+      border-color: #d8d8cf;
+    }
+
+    &.is-selected {
+      background: #e9f1e6;
+      border-color: var(--sage);
+    }
+  }
+}
+
+.emoji-picker {
+  margin-top: 8px;
+  position: relative;
+}
+
+.emoji-palette-toggle {
+  --mat-button-text-label-text-size: 9px;
+  --mat-button-text-label-text-weight: 800;
+  --mat-button-text-horizontal-padding: 4px;
+  color: var(--green);
+
+  span {
+    margin-left: 5px;
+  }
+}
+
+.emoji-palette-popover {
+  background: #fff;
+  border: 1px solid #d7d8cf;
+  border-radius: 12px;
+  box-shadow: 0 13px 32px rgba(28, 39, 31, 0.16);
+  display: grid;
+  gap: 5px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  left: 0;
+  margin-top: 4px;
+  padding: 8px;
+  position: absolute;
+  right: 0;
+  z-index: 30;
+
+  button {
+    align-items: center;
+    background: #f7f5ef;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 17px;
+    height: 34px;
+    justify-content: center;
+    padding: 0;
+
+    &:hover,
+    &.is-selected {
+      background: #e9f1e6;
+      border-color: var(--sage);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor-close-button,
+  .emoji-presets button,
+  .emoji-palette-popover button {
+    transition: none;
+  }
+}

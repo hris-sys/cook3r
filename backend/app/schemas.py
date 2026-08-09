@@ -11,6 +11,10 @@ class RecipeCreate(BaseModel):
     meal_type: MealType
     total_servings: int = Field(ge=0, le=100)
     emoji: str | None = Field(default=None, max_length=32)
+    carbs_grams: int = Field(default=0, ge=0, le=10_000)
+    protein_grams: int = Field(default=0, ge=0, le=10_000)
+    fat_grams: int = Field(default=0, ge=0, le=10_000)
+    fiber_grams: int = Field(default=0, ge=0, le=10_000)
 
     @field_validator("name")
     @classmethod
@@ -42,6 +46,10 @@ class RecipeUpdate(BaseModel):
     total_servings: int = Field(ge=0, le=100)
     meal_type: MealType
     emoji: str | None = Field(default=None, max_length=32)
+    carbs_grams: int = Field(default=0, ge=0, le=10_000)
+    protein_grams: int = Field(default=0, ge=0, le=10_000)
+    fat_grams: int = Field(default=0, ge=0, le=10_000)
+    fiber_grams: int = Field(default=0, ge=0, le=10_000)
 
     @field_validator("name")
     @classmethod
@@ -68,6 +76,14 @@ class RecipeRead(BaseModel):
     total_servings: int
     emoji: str | None
     planned_meal_count: int = Field(ge=0)
+    carbs_grams: int
+    protein_grams: int
+    fat_grams: int
+    fiber_grams: int
+    carbs_per_serving: float
+    protein_per_serving: float
+    fat_per_serving: float
+    fiber_per_serving: float
 
     model_config = ConfigDict(from_attributes=True)
 

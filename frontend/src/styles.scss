@@ -1,3 +1,48 @@
+// Angular Material theme. `mat.theme()` generates the M3 system-level CSS
+// variables Material components consume (--mat-sys-*). The green/orange
+// seed palettes are the closest built-in starting point to Cooker's actual
+// brand colors; the :root block right below overrides the specific color
+// roles that matter (primary/tertiary/surface/outline) with the app's exact
+// hex values so components render in Cooker's real palette, not Material's
+// generated tonal ramp. Typography and density are set to the app's own
+// font stack and a compact scale to match the rest of the UI.
+@use '@angular/material' as mat;
+
+html {
+  @include mat.theme((
+    color: (
+      primary: mat.$green-palette,
+      tertiary: mat.$orange-palette,
+    ),
+    typography: (
+      plain-family: (Inter, Avenir, 'Segoe UI', Helvetica, Arial, sans-serif),
+      brand-family: (Georgia, 'Times New Roman', serif),
+    ),
+    density: -2,
+  ));
+}
+
+:root {
+  --mat-sys-primary: #315743;
+  --mat-sys-on-primary: #ffffff;
+  --mat-sys-primary-container: #e9f1e6;
+  --mat-sys-on-primary-container: #1c3226;
+  --mat-sys-secondary: #779174;
+  --mat-sys-on-secondary: #ffffff;
+  --mat-sys-tertiary: #b56b4b;
+  --mat-sys-on-tertiary: #ffffff;
+  --mat-sys-tertiary-container: #fae9df;
+  --mat-sys-on-tertiary-container: #5c2f1a;
+  --mat-sys-surface: #fdfcf8;
+  --mat-sys-on-surface: #243129;
+  --mat-sys-surface-container: #f4f1e8;
+  --mat-sys-surface-container-high: #efece2;
+  --mat-sys-outline: #d8d7cf;
+  --mat-sys-outline-variant: #e1dfd5;
+  --mat-sys-error: #a9583a;
+  --mat-sys-on-error: #ffffff;
+}
+
 :root {
   --ink: #243129;
   --muted: #7b7d76;
@@ -49,4 +94,72 @@ a:focus-visible,
 ::selection {
   background: #d8e4d4;
   color: var(--ink);
+}
+
+// Outlined form fields, themed to the app's cream/sage palette rather than
+// Material's default white-fill look. Set globally because MatFormField's
+// internals sit outside component view encapsulation.
+.mat-mdc-form-field.mat-mdc-form-field {
+  --mdc-outlined-text-field-container-shape: 10px;
+  --mdc-outlined-text-field-outline-color: #d9d7ce;
+  --mdc-outlined-text-field-hover-outline-color: #c4c6bc;
+  --mdc-outlined-text-field-focus-outline-color: var(--sage);
+  --mdc-outlined-text-field-label-text-color: #7d837c;
+  --mdc-outlined-text-field-focus-label-text-color: var(--green);
+  --mdc-outlined-text-field-input-text-color: var(--ink);
+  --mdc-outlined-text-field-input-text-placeholder-color: #a0a29b;
+  --mdc-outlined-text-field-error-outline-color: #d69376;
+  --mdc-outlined-text-field-error-focus-outline-color: #c07a55;
+  --mdc-outlined-text-field-error-label-text-color: #a0553d;
+  --mat-form-field-container-text-size: 12px;
+  --mat-form-field-outlined-label-text-populated-size: 12px;
+  --mat-select-trigger-text-size: 12px;
+  --mat-form-field-subscript-text-size: 9px;
+}
+
+// Every icon button in this app renders a text glyph (×, ⋮, ←, +) rather than
+// a <mat-icon>. Material sizes icon buttons for a 24px icon font and lays the
+// content out as a block, which leaves a bare character oversized and sitting
+// below centre. Centre it here and let each button choose its own glyph size.
+.mat-mdc-icon-button {
+  align-items: center;
+  display: inline-flex;
+  font-size: 18px;
+  justify-content: center;
+  line-height: 1;
+}
+
+// Material generates .mdc-button__label itself, so it sits outside the
+// component's view encapsulation and can only be reached from here.
+.week-label-button .mdc-button__label {
+  align-items: baseline;
+  display: inline-flex;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+// Dialog surface overrides. MatDialog wraps component content in its own
+// .mat-mdc-dialog-surface element (outside the component's view
+// encapsulation), so background/radius/shadow have to be set here via
+// panelClass rather than in each dialog component's own :host style.
+.recipe-manager-panel .mat-mdc-dialog-surface,
+.week-bulk-confirm-panel .mat-mdc-dialog-surface {
+  background: #f8f6f0;
+  border-radius: 22px;
+  box-shadow: 0 26px 64px rgba(25, 34, 28, 0.28);
+  padding: 24px;
+}
+
+.recipe-editor-panel .mat-mdc-dialog-surface {
+  background: #fff;
+  border-radius: 20px;
+  box-shadow: 0 26px 64px rgba(25, 34, 28, 0.28);
+  padding: 24px;
+}
+
+@media (max-width: 560px) {
+  .recipe-manager-panel .mat-mdc-dialog-surface,
+  .recipe-editor-panel .mat-mdc-dialog-surface {
+    border-radius: 0;
+  }
 }

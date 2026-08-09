@@ -65,7 +65,14 @@ def _planned_meal_counts(
     return {recipe_id: counts.get(recipe_id, 0) for recipe_id in unique_ids}
 
 
+def _per_serving(total: int, basis: int) -> float:
+    if basis <= 0:
+        return 0.0
+    return round(total / basis, 1)
+
+
 def _recipe_read(recipe: Recipe, planned_meal_count: int) -> RecipeRead:
+    basis = recipe.macro_servings_basis
     return RecipeRead(
         id=recipe.id,
         name=recipe.name,
@@ -74,6 +81,14 @@ def _recipe_read(recipe: Recipe, planned_meal_count: int) -> RecipeRead:
         total_servings=recipe.total_servings,
         emoji=recipe.emoji,
         planned_meal_count=planned_meal_count,
+        carbs_grams=recipe.carbs_grams,
+        protein_grams=recipe.protein_grams,
+        fat_grams=recipe.fat_grams,
+        fiber_grams=recipe.fiber_grams,
+        carbs_per_serving=_per_serving(recipe.carbs_grams, basis),
+        protein_per_serving=_per_serving(recipe.protein_grams, basis),
+        fat_per_serving=_per_serving(recipe.fat_grams, basis),
+        fiber_per_serving=_per_serving(recipe.fiber_grams, basis),
     )
 
 
@@ -152,6 +167,11 @@ def create_recipe(
         meal_type=payload.meal_type.value,
         total_servings=payload.total_servings,
         emoji=payload.emoji,
+        carbs_grams=payload.carbs_grams,
+        protein_grams=payload.protein_grams,
+        fat_grams=payload.fat_grams,
+        fiber_grams=payload.fiber_grams,
+        macro_servings_basis=payload.total_servings,
     )
     session.add(recipe)
     try:
@@ -186,6 +206,11 @@ def update_recipe(
     recipe.total_servings = payload.total_servings
     recipe.meal_type = payload.meal_type.value
     recipe.emoji = payload.emoji
+    recipe.carbs_grams = payload.carbs_grams
+    recipe.protein_grams = payload.protein_grams
+    recipe.fat_grams = payload.fat_grams
+    recipe.fiber_grams = payload.fiber_grams
+    recipe.macro_servings_basis = payload.total_servings
     try:
         session.commit()
     except IntegrityError as exc:

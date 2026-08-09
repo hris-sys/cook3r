@@ -76,6 +76,76 @@ def test_create_duplicate_and_delete_recipe(client: TestClient) -> None:
     )
 
 
+def test_recipe_macros_split_per_serving_and_stay_stable_when_scheduled(
+    client: TestClient,
+) -> None:
+    created = client.post(
+        "/api/recipes",
+        json={
+            "name": "Protein Bowl",
+            "meal_type": "lunch",
+            "total_servings": 4,
+            "carbs_grams": 40,
+            "protein_grams": 20,
+            "fat_grams": 12,
+            "fiber_grams": 8,
+        },
+    )
+    assert created.status_code == 201
+    body = created.json()
+    assert body["carbs_grams"] == 40
+    assert body["protein_grams"] == 20
+    assert body["carbs_per_serving"] == 10
+    assert body["protein_per_serving"] == 5
+    assert body["fat_per_serving"] == 3
+    assert body["fiber_per_serving"] == 2
+    recipe_id = body["id"]
+
+    # Scheduling the recipe (which decrements total_servings) must not change
+    # the per-serving macro split — it is frozen from macro_servings_basis.
+    scheduled = client.put(
+        "/api/meal-plan/slots/2026-08-03/lunch",
+        json={"recipe_id": recipe_id},
+    )
+    assert scheduled.status_code == 200
+    after_schedule = next(
+        r for r in client.get("/api/recipes").json() if r["id"] == recipe_id
+    )
+    assert after_schedule["total_servings"] == 3
+    assert after_schedule["protein_per_serving"] == 5
+
+    scheduled_again = client.put(
+        "/api/meal-plan/slots/2026-08-04/lunch",
+        json={"recipe_id": recipe_id},
+    )
+    assert scheduled_again.status_code == 200
+    after_second_schedule = next(
+        r for r in client.get("/api/recipes").json() if r["id"] == recipe_id
+    )
+    assert after_second_schedule["total_servings"] == 2
+    assert after_second_schedule["protein_per_serving"] == 5
+
+    # Editing the recipe re-freezes the basis from whatever is submitted now.
+    edited = client.put(
+        f"/api/recipes/{recipe_id}",
+        json={
+            "name": "Protein Bowl",
+            "meal_type": "lunch",
+            "total_servings": 2,
+            "carbs_grams": 40,
+            "protein_grams": 20,
+            "fat_grams": 12,
+            "fiber_grams": 8,
+        },
+    )
+    assert edited.status_code == 200
+    assert edited.json()["protein_per_serving"] == 10
+
+    client.delete("/api/meal-plan/slots/2026-08-03/lunch")
+    client.delete("/api/meal-plan/slots/2026-08-04/lunch")
+    client.delete(f"/api/recipes/{recipe_id}")
+
+
 def test_assign_replace_clear_and_list_meal_plan_slot(client: TestClient) -> None:
     recipes = client.get("/api/recipes").json()
     first_recipe, second_recipe = recipes[:2]

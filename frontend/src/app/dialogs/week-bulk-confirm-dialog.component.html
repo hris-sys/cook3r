@@ -1,0 +1,26 @@
+<h2 mat-dialog-title>
+  @if (data.kind === 'copy') {
+    Replace this week with last week's plan?
+  } @else {
+    Clear every meal this week?
+  }
+</h2>
+<mat-dialog-content>
+  <p>
+    @if (data.kind === 'copy') {
+      This replaces the {{ data.previousEntryCount }} planned {{ data.previousEntryCount === 1 ? 'meal' : 'meals' }} already on this week's plan with last week's. You can undo right after.
+    } @else {
+      This removes the {{ data.previousEntryCount }} planned {{ data.previousEntryCount === 1 ? 'meal' : 'meals' }} from this week. You can undo right after.
+    }
+  </p>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-stroked-button (click)="cancel()">Cancel</button>
+  <button mat-flat-button color="warn" cdkFocusInitial (click)="confirm()">
+    @if (data.kind === 'copy') {
+      Copy last week
+    } @else {
+      Clear week
+    }
+  </button>
+</mat-dialog-actions>

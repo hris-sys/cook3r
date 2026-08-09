@@ -43,6 +43,11 @@ class Recipe(Base):
             "total_servings BETWEEN 0 AND 100",
             name="ck_recipe_total_servings",
         ),
+        CheckConstraint(
+            "carbs_grams >= 0 AND protein_grams >= 0 AND fat_grams >= 0"
+            " AND fiber_grams >= 0",
+            name="ck_recipe_macros_non_negative",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -51,6 +56,16 @@ class Recipe(Base):
     meal_type: Mapped[str] = mapped_column(String(16))
     total_servings: Mapped[int] = mapped_column(Integer)
     emoji: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Whole-batch macro totals, as entered on the recipe form.
+    carbs_grams: Mapped[int] = mapped_column(Integer, default=0)
+    protein_grams: Mapped[int] = mapped_column(Integer, default=0)
+    fat_grams: Mapped[int] = mapped_column(Integer, default=0)
+    fiber_grams: Mapped[int] = mapped_column(Integer, default=0)
+    # Servings count the macro totals above are split across, frozen at the
+    # moment the recipe was last saved. Deliberately independent of
+    # total_servings, which keeps depleting as the recipe gets scheduled —
+    # per-serving macros must not drift just because inventory was consumed.
+    macro_servings_basis: Mapped[int] = mapped_column(Integer, default=1)
 
     meal_plan_entries: Mapped[list[MealPlanEntry]] = relationship(
         back_populates="recipe",

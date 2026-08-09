@@ -1,0 +1,9 @@
+h2[mat-dialog-title] {
+  font-family: var(--display-font);
+}
+
+mat-dialog-content p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}

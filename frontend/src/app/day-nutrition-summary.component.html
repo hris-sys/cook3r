@@ -1,0 +1,64 @@
+@let t = totals();
+
+<p class="nutrition-headline">
+  <strong>{{ formatKcal(t.kcal) }}</strong> kcal
+  <span class="nutrition-fiber">· Fiber {{ formatGrams(t.fiber) }}g</span>
+</p>
+
+<div class="nutrition-body">
+  @if (hasData()) {
+    <svg
+      class="nutrition-chart"
+      [attr.viewBox]="viewBox"
+      role="img"
+      [attr.aria-label]="
+        'Calorie split: ' +
+        formatKcal(t.kcal) + ' kcal total, ' +
+        'protein ' + formatGrams(t.protein) + ' grams, ' +
+        'carbs ' + formatGrams(t.carbs) + ' grams, ' +
+        'fat ' + formatGrams(t.fat) + ' grams'
+      "
+    >
+      @for (slice of slices(); track slice.key) {
+        <path
+          class="nutrition-slice"
+          [class.is-hovered]="hoveredKey() === slice.key"
+          [attr.d]="slice.path"
+          [attr.fill]="slice.color"
+          [style.--offset-x]="slice.offsetX"
+          [style.--offset-y]="slice.offsetY"
+          tabindex="0"
+          role="button"
+          [attr.aria-label]="sliceTooltip(slice)"
+          [matTooltip]="sliceTooltip(slice)"
+          matTooltipPosition="above"
+          (mouseenter)="onEnter(slice.key)"
+          (mouseleave)="onLeave()"
+          (focus)="onEnter(slice.key)"
+          (blur)="onLeave()"
+        ></path>
+      }
+    </svg>
+
+    <!-- Identity is never carried by color alone, and this legend is also
+         what discharges the amber's sub-3:1 contrast on this surface. -->
+    <ul class="nutrition-legend">
+      @for (slice of slices(); track slice.key) {
+        <li [class.is-hovered]="hoveredKey() === slice.key">
+          <i aria-hidden="true" [style.background]="slice.color"></i>
+          {{ slice.label.charAt(0) }}
+        </li>
+      }
+    </ul>
+  } @else {
+    <svg class="nutrition-chart is-empty" [attr.viewBox]="viewBox" aria-hidden="true">
+      <circle
+        [attr.cx]="center"
+        [attr.cy]="center"
+        [attr.r]="(outerRadius + innerRadius) / 2"
+        [attr.stroke-width]="outerRadius - innerRadius"
+      ></circle>
+    </svg>
+    <p class="nutrition-empty">Nothing<br />planned</p>
+  }
+</div>

@@ -1,0 +1,234 @@
+<div class="editor-heading">
+  <div>
+    <span>{{ data.mode === 'edit' ? 'Editing recipe' : 'New recipe' }}</span>
+    <h2 mat-dialog-title>{{ title }}</h2>
+  </div>
+  <button
+    class="editor-close-button"
+    type="button"
+    mat-icon-button
+    (click)="cancel()"
+    [disabled]="recipeSaving"
+    aria-label="Close recipe form"
+  >
+    ×
+  </button>
+</div>
+
+<mat-dialog-content>
+  @if (errorMessage) {
+    <div class="manager-message is-error" role="alert">
+      <span>!</span>
+      {{ errorMessage }}
+    </div>
+  }
+
+  <form
+    id="recipe-editor-form"
+    class="recipe-form"
+    #recipeFormRef="ngForm"
+    (ngSubmit)="save(recipeFormRef.valid)"
+  >
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Name</mat-label>
+      <input
+        matInput
+        cdkFocusInitial
+        type="text"
+        name="recipeName"
+        [ngModel]="recipeDraft.name"
+        (ngModelChange)="onNameChange($event)"
+        #recipeName="ngModel"
+        required
+        maxlength="120"
+        autocomplete="off"
+        placeholder="e.g. Sunday pancakes"
+      />
+      @if (recipeName.invalid && (recipeName.touched || recipeFormRef.submitted)) {
+        <mat-error>Please give your recipe a name.</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Meal time</mat-label>
+      <mat-select
+        name="mealType"
+        [ngModel]="recipeDraft.meal_type"
+        (ngModelChange)="onMealTypeChange($event)"
+        required
+      >
+        @for (category of recipeCategories; track category.type) {
+          <mat-option [value]="category.type">{{ category.label }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Servings</mat-label>
+      <input
+        matInput
+        type="number"
+        name="totalServings"
+        [(ngModel)]="recipeDraft.total_servings"
+        #totalServings="ngModel"
+        required
+        min="0"
+        max="100"
+        step="1"
+        inputmode="numeric"
+      />
+      @if (totalServings.invalid && (totalServings.touched || recipeFormRef.submitted)) {
+        <mat-error>Choose between 0 and 100 servings.</mat-error>
+      }
+    </mat-form-field>
+
+    <fieldset class="macro-field">
+      <legend>Nutrition <small>Total for the whole recipe, in grams</small></legend>
+      <div class="macro-inputs">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Carbs (g)</mat-label>
+          <input
+            matInput
+            type="number"
+            name="carbsGrams"
+            [(ngModel)]="recipeDraft.carbs_grams"
+            min="0"
+            max="10000"
+            step="1"
+            inputmode="numeric"
+          />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Protein (g)</mat-label>
+          <input
+            matInput
+            type="number"
+            name="proteinGrams"
+            [(ngModel)]="recipeDraft.protein_grams"
+            min="0"
+            max="10000"
+            step="1"
+            inputmode="numeric"
+          />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Fat (g)</mat-label>
+          <input
+            matInput
+            type="number"
+            name="fatGrams"
+            [(ngModel)]="recipeDraft.fat_grams"
+            min="0"
+            max="10000"
+            step="1"
+            inputmode="numeric"
+          />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Fiber (g)</mat-label>
+          <input
+            matInput
+            type="number"
+            name="fiberGrams"
+            [(ngModel)]="recipeDraft.fiber_grams"
+            min="0"
+            max="10000"
+            step="1"
+            inputmode="numeric"
+          />
+        </mat-form-field>
+      </div>
+    </fieldset>
+
+    <fieldset class="emoji-field">
+      <legend>Emoji <small>Optional</small></legend>
+      <div class="emoji-selection">
+        <span class="emoji-preview" aria-hidden="true">{{ recipeDraft.emoji || '🍽️' }}</span>
+        <div class="emoji-selection-copy">
+          <strong>{{ recipeDraft.emoji ? 'Recipe emoji' : 'No emoji selected' }}</strong>
+          <small>{{ recipeDraft.emoji ? 'Choose another below, or clear it.' : 'We suggest one as you type a name.' }}</small>
+        </div>
+        @if (recipeDraft.emoji) {
+          <button
+            class="emoji-clear-button"
+            type="button"
+            mat-button
+            (click)="clearEmoji()"
+            aria-label="Clear recipe emoji"
+          >
+            Clear
+          </button>
+        }
+      </div>
+
+      <div class="emoji-presets" role="group" aria-label="Suggested recipe emojis">
+        @for (emoji of emojiPresets; track emoji) {
+          <button
+            type="button"
+            [class.is-selected]="recipeDraft.emoji === emoji"
+            [attr.aria-pressed]="recipeDraft.emoji === emoji"
+            [attr.aria-label]="'Choose ' + emoji + ' emoji'"
+            (click)="chooseEmoji(emoji)"
+          >
+            {{ emoji }}
+          </button>
+        }
+      </div>
+
+      <div class="emoji-picker">
+        <button
+          #emojiPaletteToggle
+          class="emoji-palette-toggle"
+          type="button"
+          mat-button
+          [attr.aria-expanded]="isEmojiPaletteOpen"
+          aria-controls="recipe-emoji-palette"
+          (click)="toggleEmojiPalette()"
+        >
+          {{ isEmojiPaletteOpen ? 'Fewer emojis' : 'More emojis' }}
+          <span aria-hidden="true">{{ isEmojiPaletteOpen ? '▴' : '▾' }}</span>
+        </button>
+        @if (isEmojiPaletteOpen) {
+          <div
+            id="recipe-emoji-palette"
+            class="emoji-palette-popover"
+            role="group"
+            aria-label="More recipe emojis"
+          >
+            @for (option of emojiPalette; track option.emoji) {
+              <button
+                type="button"
+                [class.is-selected]="recipeDraft.emoji === option.emoji"
+                [attr.aria-pressed]="recipeDraft.emoji === option.emoji"
+                [attr.aria-label]="'Choose ' + option.label + ' emoji'"
+                [matTooltip]="option.label"
+                (click)="chooseEmoji(option.emoji)"
+              >
+                {{ option.emoji }}
+              </button>
+            }
+          </div>
+        }
+      </div>
+    </fieldset>
+  </form>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button
+    mat-stroked-button
+    type="button"
+    (click)="cancel()"
+    [disabled]="recipeSaving"
+  >
+    Cancel
+  </button>
+  <button
+    mat-flat-button
+    type="submit"
+    form="recipe-editor-form"
+    [disabled]="recipeSaving"
+  >
+    {{ actionLabel }}
+  </button>
+</mat-dialog-actions>
